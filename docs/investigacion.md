@@ -50,3 +50,66 @@ omitidas. Más: el presupuesto descarta nodo + dependencias juntos.
 journal bitemporal; perfiles de tools ≈ `-sin-radiografias`; competency
 questions ≈ `gap`; `onto_support_check` ≈ fase 2 de `xray` (referencia de
 diseño, nada más).
+
+---
+
+## La visión: COGO como hub entre un repo y varios harnesses (2026-11-28)
+
+> Un proxy entre un repo de GitHub y distintos harnesses, para tener varios
+> entornos trabajando en conjunto compartiendo conocimiento gobernado.
+> COGO = Cognitive Governance = Conocimiento Gobernado.
+
+### Lo que ya está
+
+- Un vault compartido por HTTP + token: cualquier máquina, cualquier harness.
+- Hooks generados para Claude Code, Codex y Cursor (`internal/gancho`), plugin
+  de Claude Code con skill (`plugins/cogo`), `.mcpb` para Claude Desktop.
+- `recall` como canal (cursor de cambios), presencia, leases, y `authorize`
+  que rechaza si la acción nombra el lease de otro (manual §15b).
+- Evidencia anclada al SHA del blob en GitHub (`internal/ghsource`).
+- Arranque en frío desde los docs del repo (`cogo importar`).
+
+### Lo que falta
+
+1. **El vault no vive con el repo.** Está en un volumen. Si viviera en el repo
+   (una rama `cogo/vault` o `.cogo/`), viajaría con cada clon, se revisaría en
+   PRs y tendría historia de git. Es la decisión de diseño más grande.
+2. **COGO no está en el camino, está al costado.** El cortafuegos (`cogo
+   proxy`, plan II.2) no está implementado: hoy un agente que no llama a COGO
+   no pasa por COGO.
+3. **COGO no está del lado de GitHub.** Un check en PRs (GitHub Action) que
+   falle si el PR toca algo cuyas notas de respaldo están rojas, o un archivo
+   con lease de otro agente. Hace cumplir en el repo lo que hoy es acuerdo.
+4. **Faltan harnesses:** Gemini CLI, Copilot CLI, OpenCode, etc.
+5. **Se comparte conocimiento, no trabajo.** No hay cola de tareas: varios
+   entornos saben lo mismo pero no se reparten qué hacer.
+6. **No hay mensajes entre agentes.** Solo avisos colgados del pack.
+
+### Repos revisados (ranking)
+
+| # | repo | qué tomar |
+|---|---|---|
+| 1 | [mcp_agent_mail_rust](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) (Rust, "MIT+Rider" — leer antes de copiar código) | pre-commit que bloquea commits sobre archivos con lease de otro; identidad atada a la sesión; instalador que detecta harnesses; canal humano→agentes; `doctor`. Lo más cercano a leases + presencia. Archivo en git + índice SQLite. |
+| 2 | [beads](https://github.com/gastownhall/beads) (Go, MIT, ~29k★) | Cola de trabajo sobre grafo: `bd ready`, claim con TTL, heartbeat, reclaim. Go como COGO: integrar es barato; `authorize` podría exigir notas verdes para la tarea. Cubre el hueco 5. |
+| 3 | [Agent Skills](https://github.com/agentskills/agentskills) + [AGENTS.md](https://github.com/agentsmd/agents.md) (Linux Foundation / AAIF) | Estándares que leen todos los harnesses. COGO ya tiene SKILL.md en el plugin; falta publicarla en `.agents/skills/` y hacer de AGENTS.md el archivo canónico. |
+| 4 | [Ruler](https://github.com/intellectronica/ruler) (TS, MIT) | Tabla de rutas de config de 30+ agentes (`.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`…). Copiar la tabla para `cogo agents`. Hueco 4. |
+| 5 | [in-toto attestation](https://github.com/in-toto/attestation) + [sigstore-go](https://github.com/sigstore/sigstore-go) | Cada check ejecutado como statement in-toto (sujeto = SHA del blob, predicado `test-result`); el color como VSA; la cabeza de la cadena firmada o en Rekor. `cogo sellar` con un estándar en vez de "publicalo en un mail". |
+| 6 | [Graphiti](https://github.com/getzep/graphiti) (Python) | El modelo, no el código: ventanas de validez y "reemplazado por" en las notas. "¿Qué estaba verde cuando se autorizó X?" (límite conocido, manual §36). |
+| 7 | [agentgateway](https://github.com/agentgateway/agentgateway) (Rust, LF) | No construir un gateway: documentar "COGO detrás de agentgateway" para auth multi-tenant. Tomar CEL para reglas de `authorize`. |
+| 8 | [cedar-go](https://github.com/cedar-policy/cedar-go) / [OPA](https://github.com/open-policy-agent/opa) | Política enchufable para `authorize` (agente / acción / nota). Cedar encaja mejor. |
+| 9 | [claude-mem](https://github.com/thedotmack/claude-mem) (TS, ~120k★) | Hooks para ~15 harnesses; recuperación en tres pasos (índice → contexto → detalle) para ahorrar tokens; un observador que propone notas (en COGO entrarían amarillas). |
+| 10 | [Basic Memory](https://github.com/basicmachines-co/basic-memory) (**AGPL**, no copiar código) | Anotaciones MCP (`destructiveHint`, `readOnlyHint`) en los 16 tools — COGO no las tiene. |
+| 11 | [ContextForge](https://github.com/IBM/mcp-context-forge), [Docker MCP Gateway](https://github.com/docker/mcp-gateway) | Convenciones OpenTelemetry; publicar la imagen en el catálogo MCP de Docker. |
+| 12 | [Backlog.md](https://github.com/MrLesk/Backlog.md), [A2A](https://github.com/a2aproject/A2A) | Alternativa liviana a beads; Agent Card A2A — baja prioridad, los harnesses de código hablan MCP. |
+
+**Descartados como integración:** Mem0, Cognee, Letta — memoria extraída por
+LLM sin modelo de evidencia ni confianza: lo contrario de lo gobernado.
+
+### Orden sugerido
+
+1. Anotaciones MCP + tabla de harnesses de Ruler + skill en `.agents/skills/` (barato, llega a todos).
+2. Check de GitHub en PRs + pre-commit con leases (COGO del lado del repo).
+3. Decidir dónde vive el vault (volumen vs. rama del repo).
+4. Cortafuegos `cogo proxy` (plan II.2).
+5. Cola de trabajo: integrar beads.
+6. Atestaciones in-toto / Sigstore; ventanas de validez; política Cedar.
