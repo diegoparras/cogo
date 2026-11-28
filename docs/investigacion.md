@@ -197,3 +197,70 @@ Foundry). Fuentes de terceros, sin confirmar en docs oficiales.
 
 **Recomendación (no decidido):** MCP como puerta principal ahora; A2A (uso 1) como segunda puerta
 cuando haya agentes propios armados con frameworks.
+
+---
+
+## Un estándar de comunicación entre agentes y chats, y cómo entrar a una empresa (2026-11-28)
+
+### El hueco que nadie cubre
+
+MCP dice *cómo* un modelo usa herramientas. A2A dice *cómo* un agente le pasa
+trabajo a otro. Ninguno dice **cuánto vale lo que se dice**. El estándar que
+COGO puede proponer es ese: el *contenido* gobernado, montado sobre los
+transportes que ya existen.
+
+### Qué tendría el estándar (casi todo ya existe en COGO)
+
+| pieza | qué define | en COGO hoy |
+|---|---|---|
+| afirmación | texto + evidencia + check + quién la firma | frontmatter de la nota |
+| evidencia | 9 tipos, referencias re-chequeables (SHA del blob, `artifact://sha256`) | `internal/core/evidence.go` |
+| estado de confianza | 8 estados del retículo → 3 colores; `meet`, solo baja | `internal/confidence` |
+| pregunta abierta | `gap`, con qué traba y cuánto cuesta | `internal/core/gap.go` |
+| clase de acción | 4 clases y el respaldo mínimo de cada una | parámetros `accion.*` |
+| turno | lease con TTL | `internal/lease` |
+| actas | registro encadenado por hash + sello | `internal/journal` |
+| reglas de conformidad | las 5 invariantes | `internal/motor/invariantes_test.go` |
+
+### Camino para que sea estándar y no producto
+
+1. Escribir la especificación, versionada, con JSON Schema, separada del código.
+2. COGO como implementación de referencia.
+3. Las 5 invariantes como **suite de conformidad** que cualquiera puede correr.
+4. Una segunda implementación chica (p. ej. una librería en Python), para
+   probar que la spec alcanza sin COGO.
+5. Mapeos: como extensión de MCP (proceso SEP, como skills con SEP-2640), como
+   extensión de A2A (las Agent Cards declaran extensiones), y la evidencia
+   como atestación in-toto.
+6. Proponerlo en la AAIF (Linux Foundation), que gobierna MCP, A2A, AGENTS.md
+   y Agent Skills.
+
+La spec se puede escribir; que sea estándar lo deciden los que la adopten.
+
+### Entrar a una empresa
+
+**Por qué le sirve a una empresa:** usa varios proveedores de IA, y el
+conocimiento queda en la empresa aunque cambie de proveedor. Auditoría de quién
+afirmó qué. Lo irreversible exige evidencia ejecutada. Self-hosted, binario
+único, offline por defecto, imagen firmada con cosign, escáner de secretos.
+
+**Por etapas:**
+1. *Piloto (4-6 semanas)*: un equipo, un repo, agentes de código (donde hay
+   verde). `cogo importar` para no arrancar vacío. Un responsable (tech lead)
+   que resuelve contradicciones.
+2. *Modo observación*: COGO avisa pero no bloquea, y cada decisión deja recibo.
+   **No existe hoy como modo global** (solo `coordinacion.bloquear_por_permiso`):
+   hay que agregarlo. Un bloqueo falso al principio hace que lo apaguen.
+3. *Medir*: "Lo que COGO evitó" (recibos con veredicto humano), notas
+   verificadas por ejecución, tiempo de re-investigación.
+4. *Bloqueo real* para lo irreversible, después para lo costoso.
+5. *Política por modelo*: qué clase de acción puede pedir cada abogado (p. ej.
+   Ollama local para datos sensibles, chats en la nube solo informativos). No
+   existe: es nuevo. `calibracion.*` ya lleva el historial por emisor.
+6. *Expandir* a más equipos y a los chats corporativos (ChatGPT Enterprise,
+   Gemini Enterprise, Claude Team/Enterprise). Skills por MCP en Enterprise:
+   "coming soon" según Anthropic.
+
+**Faltantes para empresa:** SSO/OAuth en el MCP (hoy token; OIDC solo en el
+visor), modo observación global, política por modelo, roles (quién resuelve,
+quién mueve parámetros), multi-equipo o multi-vault.
