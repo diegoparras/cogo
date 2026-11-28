@@ -264,3 +264,32 @@ afirmó qué. Lo irreversible exige evidencia ejecutada. Self-hosted, binario
 **Faltantes para empresa:** SSO/OAuth en el MCP (hoy token; OIDC solo en el
 visor), modo observación global, política por modelo, roles (quién resuelve,
 quién mueve parámetros), multi-equipo o multi-vault.
+
+---
+
+## ¿Es viable como producto? (2026-11-28)
+
+**Veredicto:** sí, como open source con versión empresa o como módulo de la
+Suite Escriba. Como startup sola contra competidores con mucho capital, difícil.
+
+**El mercado existe y ya tiene plata adentro (2026):** SageOx (contexto
+compartido humano + agentes, seed de 15M), Reload/Epic (memoria de decisiones que
+sobrevive al cambio de agente, 2,3M), Sycamore (capa de gobierno de agentes, 65M),
+Neo ("torre de control" de agentes, 100M), Xpander (7,5M), Palma (proxy de
+gobierno agente→herramienta, 1,8M), Cognee y Zaro (memoria). Más claude-mem
+(~120k★, gratis) y la memoria que traen Claude y ChatGPT.
+
+**Lo que nadie más hace (lo vendible):** el color calculado que no se puede
+pintar, verde solo por ejecución, `authorize` con clases de acción y "manda la
+más estricta", actas encadenadas, offline y self-hosted.
+
+**Lo débil:** cuesta explicarlo (hasta el dueño tuvo que preguntar qué hace);
+16 herramientas; agrega fricción (si frena de más lo apagan); el valor es
+preventivo y cuesta medirlo; un solo desarrollador; sin usuarios conocidos.
+
+**Recomendación:** vender el freno (autorizar + auditar), no la memoria. La
+memoria ya es commodity; el freno lo paga seguridad/compliance. Nicho de
+entrada: empresas reguladas de habla hispana que usan varios proveedores de IA.
+Prueba: 3 pilotos de 6 semanas. Señal buena: lo dejan prendido y "lo que COGO
+evitó" tiene bloqueos confirmados. Señal de abandono: lo apagan por fricción, o
+nadie lo explica en una frase.
