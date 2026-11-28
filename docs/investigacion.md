@@ -172,3 +172,28 @@ probablemente **OAuth de MCP**: hoy COGO autentica MCP con un bearer token
 6. **El juez consulta al dueño** por elicitation ante una contradicción o una
    acción irreversible.
 7. **OAuth de MCP + URL pública** para ChatGPT, Grok, Gemini y Claude web.
+
+---
+
+## ¿A2A? (2026-11-28)
+
+A2A (Agent2Agent, Linux Foundation / AAIF, v1.0.x estable) sirve para que un
+agente le pida trabajo a otro. MCP sirve para que un agente use herramientas.
+
+**Tensión con la metáfora:** A2A está pensado para que los abogados se hablen
+directo. El juicio quiere lo contrario.
+
+**Dos usos que sí la respetan:**
+1. *COGO como agente A2A*: publica su Agent Card y acepta escritos, preguntas
+   y pedidos de autorización de cualquier orquestador A2A. Barato.
+2. *COGO como mesa de entradas*: las Agent Cards de todos apuntan a COGO, que
+   registra, califica y reenvía cada mensaje. Nadie habla directo. Es la
+   versión fiel, y la más cara.
+
+**El freno práctico:** ninguno de los clientes del dueño (apps de Claude,
+ChatGPT, Grok y Gemini; Ollama) habla A2A hoy. Lo hablan frameworks (LangGraph,
+CrewAI, Google ADK, Microsoft Agent Framework, AWS Bedrock AgentCore, Azure AI
+Foundry). Fuentes de terceros, sin confirmar en docs oficiales.
+
+**Decisión:** MCP como puerta principal ahora; A2A (uso 1) como segunda puerta
+cuando haya agentes propios armados con frameworks.
