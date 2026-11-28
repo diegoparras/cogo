@@ -195,5 +195,5 @@ ChatGPT, Grok y Gemini; Ollama) habla A2A hoy. Lo hablan frameworks (LangGraph,
 CrewAI, Google ADK, Microsoft Agent Framework, AWS Bedrock AgentCore, Azure AI
 Foundry). Fuentes de terceros, sin confirmar en docs oficiales.
 
-**Decisión:** MCP como puerta principal ahora; A2A (uso 1) como segunda puerta
+**Recomendación (no decidido):** MCP como puerta principal ahora; A2A (uso 1) como segunda puerta
 cuando haya agentes propios armados con frameworks.
