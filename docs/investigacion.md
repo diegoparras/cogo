@@ -113,3 +113,62 @@ LLM sin modelo de evidencia ni confianza: lo contrario de lo gobernado.
 4. Cortafuegos `cogo proxy` (plan II.2).
 5. Cola de trabajo: integrar beads.
 6. Atestaciones in-toto / Sigstore; ventanas de validez; política Cedar.
+
+---
+
+## Propuesta: COGO como juez (2026-11-28)
+
+> Grok, Gemini, ChatGPT, Claude y un Ollama —en chat o generando código— que
+> se comuniquen entre sí como en un juicio: los abogados no hablan entre
+> ellos, hablan a través del juez.
+
+### La metáfora, pieza por pieza
+
+| juicio | COGO | ya existe |
+|---|---|---|
+| el juez | el servidor COGO | sí |
+| los abogados | cada modelo, con su propio token | tokens múltiples sí; firma visible por modelo, a medias |
+| el expediente | el vault | sí |
+| un escrito | `capture` (afirmación + evidencia; el color lo pone el juez) | sí |
+| una pregunta al tribunal | `gap` | sí; falta dirigirla a un abogado |
+| leer el expediente | `pack` / `recall` | sí |
+| pedir autorización | `authorize` | sí |
+| el perito | el runner: único que produce `verified` | sí |
+| las actas | el registro encadenado por hash | sí |
+| el turno de palabra | `lease` | sí |
+| el juez consulta al dueño del caso | elicitation MCP (GA nov-2026) | no |
+| el reglamento que recibe cada abogado al entrar | skill servida por MCP (`io.modelcontextprotocol/skills`, SEP-2640) | no: COGO no expone resources |
+
+**La regla de oro, que ya está en `fundamento-teorico.md`:** dos abogados de
+acuerdo no prueban nada (son LLMs: alteridad débil); dos en desacuerdo sí
+avisan (contradicción → rojo hasta que alguien decida). Verde solo con perito.
+
+### Cómo entra cada modelo (estado nov-2026, fuentes de terceros salvo Claude)
+
+| modelo | por dónde | nota |
+|---|---|---|
+| Claude (app, Desktop, Code) | MCP remoto; skills over MCP en beta | el mejor soporte |
+| ChatGPT | conectores custom (MCP remoto); Codex CLI | skills: "partial" en la matriz de MCP |
+| Grok | "Bring your own MCP" (pago), Grok CLI | exige URL pública, rechaza localhost |
+| Gemini | Gemini CLI (sólido); app web poco clara | Enterprise tiene conector oficial |
+| Ollama | no es cliente MCP: entra por un cliente (OpenCode, Continue, mcphost, Open WebUI) | depende del modelo para tool calling |
+
+Los chats web necesitan COGO en una **URL pública con HTTPS**, y muy
+probablemente **OAuth de MCP**: hoy COGO autentica MCP con un bearer token
+(OIDC solo para el visor).
+
+### Qué cambia en COGO
+
+1. **Servir la skill por MCP** (`skills/list`, `skill://cogo/SKILL.md`): el
+   reglamento llega con la conexión y se actualiza solo. Para los hosts sin
+   soporte, sigue AGENTS.md.
+2. **Perfil "abogado" con 5 herramientas** para chats: consultar (`pack`),
+   presentar (`capture`), preguntar (`gap`), pedir permiso (`authorize`),
+   ponerse al día (`recall`). Las 16 quedan para harnesses de código.
+3. **Firma por abogado** visible en cada nota y en el visor ("lo afirmó Grok").
+4. **Preguntas dirigidas**: un `gap` para "Gemini" o "cualquiera"; el destinatario
+   la ve en su próximo `pack`/`recall`.
+5. **Desacuerdo entre modelos distintos → contradicción automática.**
+6. **El juez consulta al dueño** por elicitation ante una contradicción o una
+   acción irreversible.
+7. **OAuth de MCP + URL pública** para ChatGPT, Grok, Gemini y Claude web.
