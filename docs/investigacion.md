@@ -389,3 +389,43 @@ el servidor y lo lee cualquier cliente.
 **En una frase:** COGO es la puerta por la que pasan todas tus IAs: les da lo
 que necesitan saber y nada más, frena lo peligroso, registra quién dijo qué, y
 con el tiempo aprende a cuál creerle para cada cosa.
+
+---
+
+## Ahorro de tokens: Decisions API de OpenAI y Jev (2026-11-30)
+
+**Qué es.** `POST /v1/decisions`, GA desde el 22-oct-2026, solo con
+`gpt-6-luna`. No genera texto: contesta preguntas cerradas (`predicate` →
+probabilidad, `choice` → opción, `score` → nivel), hasta 400 por pedido.
+US$0,10 por millón de tokens de entrada sin caché; la salida no se cobra.
+OpenAI dice "10x más rápido que Responses", sin método publicado. Jev
+(TypeSafe) tiene la misma forma (`choice`, `score`, `noul`) y COGO ya lo usa
+(`internal/jev`, `api.typesafe.ai/v1/systemone`): enchufar Decisions como
+segundo juez es barato. El post de HF es de un tercero y no publica números de
+ahorro.
+
+**Lo que sí ahorra y lo que no.** Un juez barato no achica tokens por sí solo:
+lee todo (barato) para que el modelo caro lea menos. Baja la factura y los
+tokens *caros*; los tokens totales suben un poco. Sirve para dos cosas:
+filtrar el contexto y elegir el modelo (ruteo por riesgo y dificultad).
+
+**Por qué fallan las promesas de ahorro.** Miden tokens por pedido, no costo
+por tarea bien hecha. Si el filtro saca algo necesario, el modelo falla,
+reintenta y se gasta más.
+
+**Dónde está el ahorro, de mayor a menor confianza:**
+1. Caché de prompt: lo estable primero (instrucciones, lo probado). Sin riesgo.
+2. No re-investigar: el valor original de COGO; difícil de medir.
+3. Ruteo: Decisions decide si va a un modelo barato o a uno caro.
+4. Filtrar el contexto con el juez. El riesgo es sacar algo necesario. Regla de
+   COGO: el juez solo puede sacar lo prescindible, nunca restricciones ni avisos
+   rojos.
+
+**Cómo conseguirlo de verdad:** el gateway mide todo. (1) modo sombra con línea
+de base de costo y éxito por tarea; (2) caché; (3) ruteo; (4) filtro; cada paso
+con A/B contra la línea de base, y queda solo lo que baja el costo por tarea
+bien hecha. Ojo: el contador actual (`internal/savings`) es una estimación
+("lo que se hubiera leído"), no una medición.
+
+**Privacidad:** Decisions es OpenAI: lo sensible va a un juez local (Jev-Omni
+pide GPU y unos 50 GB según el post; o un modelo chico en Ollama).
