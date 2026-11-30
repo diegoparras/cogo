@@ -544,3 +544,40 @@ servidor: para lo que llega por la extensión, lo recomendado es un modelo local
 **Para explicarlo:** dos piezas. Una página simple, "Cómo viaja tu
 información", con un diagrama, y un documento técnico con el modelo de
 amenaza, la suite y el formato de cada mensaje.
+
+---
+
+## Cómo llega a la cabeza lo que pasa en apps y CLIs (2026-11-30)
+
+El navegador lo cubre la extensión. Fuera del navegador:
+
+| dónde se trabaja | cómo llega a COGO | qué ve |
+|---|---|---|
+| ChatGPT, Grok, Gemini, Claude en el navegador | la extensión | la charla entera |
+| Claude Code, Codex, Cursor (y otras CLIs con hooks) | `cogo` local: hooks + transcript | la sesión entera |
+| programas propios, uso por API | el gateway (puerta 2) | cada pedido y respuesta; además agrega contexto |
+| apps de escritorio sin hooks (Claude Desktop en modo chat, ChatGPT de escritorio) | MCP + skill ("contar" al terminar) | solo lo que el modelo cuenta |
+
+**El cartero local es el mismo binario `cogo`**, en modo cliente, que ya existe
+(`cmd/cogo/remoto.go`: `COGO_URL` + token) y ya instala hooks para Claude
+Code, Codex y Cursor (`internal/gancho`). Hoy usa `SessionStart`, `PreToolUse`
+y `PostToolUse`: entra el pack al arrancar y se pide permiso antes de actuar.
+Falta la vuelta: un hook al cierre (`Stop` / `PreCompact` / `SessionEnd` en
+Claude Code). El hook recibe la ruta del transcript (`transcript_path`), y
+`cogo` manda la parte nueva desde la última vez. Para herramientas sin hooks
+pero con transcripts en disco, un modo vigía que mira esas carpetas.
+
+**Mismo modelo de seguridad que la extensión:** claves del dispositivo,
+vinculación con 6 dígitos, escáner de secretos antes de mandar, sellado HPKE
+y firma por envío. Un solo diseño, tres carteros: la extensión, `cogo` local y
+el gateway.
+
+**Qué se manda de una sesión de código:** los mensajes y un resumen de lo que
+hizo cada herramienta, con referencias (archivo:línea, comando, resultado), no
+el contenido de los archivos. COGO no guarda tu código: para eso está el repo.
+Además, los transcripts de código son enormes, y resumir menos es más barato.
+
+**Ojo con el gateway en planes de suscripción:** Claude Code con login de
+Pro/Max o Codex con ChatGPT pueden no admitir pasar por un intermediario
+propio. El gateway es para uso con clave de API. Para el resto alcanzan los
+hooks, que no necesitan gateway.
