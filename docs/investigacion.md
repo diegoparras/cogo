@@ -493,3 +493,54 @@ la cabeza, el formato COGO, el pulpo. Riesgos:
 3. Hueco del caso personal: el dueño usa mucho las apps de chat, y la cabeza
    ahí casi no ve nada (puerta 1). Opciones: la skill pide `contar` al final de
    cada charla, o una extensión de navegador que mande la conversación a COGO.
+
+---
+
+## La extensión de navegador y su seguridad (2026-11-30)
+
+Cada COGO vive en el servidor de cada uno. La extensión manda las
+conversaciones de las apps de chat (ChatGPT, Grok, Gemini, Claude web) directo
+a ese COGO. Lo primero que va a mirar un experto es la seguridad, así que hay
+que diseñarla para que aguante la crítica y explicarla con un modelo de
+amenaza explícito, en el estilo de `docs/seguridad.md`.
+
+**La frase honesta:** no hay un tercero en el medio. El único que puede leer
+es tu servidor. COGO tiene que leer para resumir, así que no es un servidor que
+no ve nada: es *tu* servidor.
+
+**Capas:**
+1. *Lo que no sale no se roba.* El escáner de secretos corre en la extensión,
+   antes de mandar. Pausa, sitios elegidos uno por uno, excluir una charla.
+2. *Doble cifrado.* TLS 1.3 obligatorio, sin caer a HTTP. Encima, el contenido
+   va sellado con HPKE (RFC 9180) a la clave pública de tu COGO. Así, un proxy
+   o un túnel que termina TLS (Cloudflare Tunnel, ngrok, un proxy corporativo)
+   ve bytes cifrados y no el texto. Suite estándar: DHKEM(P-256), HKDF-SHA256,
+   AES-128-GCM, nativa en WebCrypto. Del lado de Go, una librería auditada
+   (p. ej. CIRCL de Cloudflare). No se inventa criptografía.
+3. *Vinculación sin contraseñas.* La extensión genera su par de claves con
+   WebCrypto, marcadas como no exportables. Se vincula con un código o QR que
+   muestra el visor, comparando 6 dígitos en las dos pantallas (contra un
+   intermediario en la vinculación). La extensión fija la clave del servidor.
+   Cada envío va firmado por el dispositivo, con nonce, fecha y contador (sin
+   repeticiones). Cada dispositivo se revoca por separado. No hay tokens
+   guardados en la extensión.
+4. *En reposo.* El archivo crudo va cifrado en disco y los backups y
+   exportaciones en formato `age`. Esto protege un disco o un backup robado,
+   no a alguien con root en el servidor; se dice así.
+5. *La extensión misma.* Permisos mínimos: solo los dominios de las apps de
+   chat, nunca `<all_urls>`, y cada sitio se activa aparte. Sin código remoto
+   (Manifest V3). Código abierto, builds reproducibles, versiones firmadas.
+
+**Modelo de amenaza: lo que no cubre.** Un servidor comprometido, un navegador
+o sistema operativo comprometido, y el proveedor de IA, que ya tiene la charla
+(COGO no lo empeora). Una actualización maliciosa de la extensión se mitiga con
+firma y builds reproducibles, pero no desaparece.
+
+**Pendientes a revisar:** los términos de uso de cada app de chat sobre
+extensiones que leen la página, y el mantenimiento (las apps cambian su HTML
+seguido). Si el modelo chico que resume está en la nube, el crudo sale del
+servidor: para lo que llega por la extensión, lo recomendado es un modelo local.
+
+**Para explicarlo:** dos piezas. Una página simple, "Cómo viaja tu
+información", con un diagrama, y un documento técnico con el modelo de
+amenaza, la suite y el formato de cada mensaje.
