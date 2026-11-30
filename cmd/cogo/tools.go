@@ -117,7 +117,8 @@ func newMCPServerCon(dir string, o opcionesMCP) *mcp.Server {
 // newMCPServerDeps arma un servidor sobre dependencias ya creadas, para que los
 // servidores de cada perfil compartan el mismo caché, escáner y almacén.
 func newMCPServerDeps(d *deps, o opcionesMCP) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "cogo", Version: version}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "cogo", Version: version}, opcionesServidorMCP())
+	registrarSkill(s)
 	for _, r := range registradores {
 		if !o.incluye(r) {
 			continue
