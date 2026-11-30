@@ -293,3 +293,37 @@ entrada: empresas reguladas de habla hispana que usan varios proveedores de IA.
 Prueba: 3 pilotos de 6 semanas. Señal buena: lo dejan prendido y "lo que COGO
 evitó" tiene bloqueos confirmados. Señal de abandono: lo apagan por fricción, o
 nadie lo explica en una frase.
+
+---
+
+## Repensar COGO — propuesta en discusión (2026-11-30)
+
+**Diagnóstico.** La idea es correcta pero está enterrada bajo ~30 conceptos
+(retículo, 9 estados, punto fijo, sello, olvido, 32 parámetros, Guard, Xray…).
+Y el mecanismo "cada hecho con su prueba re-chequeable" ya lo está descubriendo
+más gente (stale-brain, Kage, papers sobre verificación condicionada a la
+acción, EA-Graph). Buena noticia: la idea es correcta. Mala: el mecanismo solo
+no es revolucionario.
+
+**La vuelta propuesta: cambiar el rol del humano.** Hoy el humano es el
+*cartero* entre sus IAs (copia lo que dijo una y se lo pega a otra). Con COGO
+es el *juez*: las IAs se pasan todo a través de COGO, y el humano solo
+interviene cuando hay que decidir.
+
+**Lo que ve el humano (tres cosas):**
+1. *Lo que sabemos*, en cuatro grupos: probado · dicho (sin prueba) · en
+   disputa · sin saber.
+2. *Tu bandeja*: solo lo que necesita una decisión (dos IAs no coinciden, una
+   pide permiso para algo grave).
+3. *El freno*: ninguna IA hace algo grave sobre algo no probado.
+
+**Ventaja que nadie grande puede copiar:** neutralidad. Ningún proveedor va a
+construir un juez que también atienda a sus competidores.
+
+**Qué se conserva y qué se va.** Se conserva el motor en Go (color, actas,
+perito, anclas, `authorize`). Se rehace la superficie: conceptos, 5
+herramientas, visor como bandeja. Guard y Xray pasan a producto aparte
+("Radiografías"). La sala de guerra queda como "avanzado".
+
+**Preguntas abiertas para el dueño:** ¿primer usuario (él mismo, un equipo
+dev, una empresa regulada)? ¿chat o código primero? ¿Guard/Xray aparte?
