@@ -221,6 +221,8 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | Variable | Default | Qué hace |
 |---|---|---|
 | `COGO_MCP_TOKEN` | — | token Bearer raíz (bootstrap/break-glass). Prende el **modo token**. |
+| `COGO_GW_ANTHROPIC_KEY` · `_OPENAI_KEY` · `_XAI_KEY` · `_OPENROUTER_KEY` | — | llaves de proveedor: encienden la **puerta de los modelos** (ver §10c). Viven solo en el servidor. `COGO_GW_<NOMBRE>_URL` cambia la dirección. |
+| `COGO_GW_OLLAMA_URL` | — | Ollama por la puerta (no pide llave), p. ej. `http://ollama:11434`. |
 | `COGO_PUBLIC_URL` | — | dirección pública con https (`https://tu-dominio`). Prende el **login estándar de MCP** para las apps de chat (ver §10b). Necesita `COGO_MCP_TOKEN` o `AUTH_MODE=federado`. |
 | `AUTH_MODE` | `standalone` | `federado` prende el login OIDC (Lockatus). |
 | `LOCKATUS_ISSUER` | — | URL del proveedor OIDC (debe ser alcanzable desde el **navegador**). |
@@ -425,6 +427,42 @@ Qué hace COGO, y qué no:
 
 Probando en tu máquina (`COGO_PUBLIC_URL=http://127.0.0.1:8080`), COGO acepta
 clientes de prueba locales. Con una dirección https, nunca.
+
+---
+
+## 10c. La puerta de los modelos (medir lo que gastás)
+
+Con la llave de algún proveedor en el servidor, los pedidos de tus herramientas
+a los modelos pueden pasar por COGO, que los mide: tokens, caché, modelo y
+quién. Es el modo sombra: COGO mide y no cambia nada. La pestaña **Gasto** del
+visor muestra la semana y los últimos 30 días.
+
+```
+COGO_GW_ANTHROPIC_KEY=sk-ant-...    # la llave real: no sale del servidor
+COGO_GW_OPENAI_KEY=sk-...
+COGO_GW_OLLAMA_URL=http://ollama:11434
+```
+
+Cada herramienta apunta a la puerta y usa **su token de COGO** como llave:
+
+| herramienta | cómo |
+|---|---|
+| Claude Code | `ANTHROPIC_BASE_URL=https://tu-dominio/gw/anthropic` y `ANTHROPIC_AUTH_TOKEN=<token de COGO>` |
+| estilo OpenAI | dirección base `https://tu-dominio/gw/openai/v1`, llave = token de COGO |
+| Ollama | dirección base `https://tu-dominio/gw/ollama/v1`, llave = token de COGO |
+
+- **Solo números.** No se guarda ni el pedido ni la respuesta: una línea por pedido
+  en `.cogo/gateway/AAAA-MM.jsonl`.
+- **Precios.** COGO no los trae de fábrica: cambian, y un precio inventado es un
+  ahorro inventado. Cargalos en `.cogo/precios.json`, en dólares por millón de
+  tokens, con el prefijo del modelo:
+  `{"claude-sonnet": {"entrada": 3, "salida": 15, "cache_lectura": 0.3, "cache_escritura": 3.75}}`.
+- **La única modificación.** A un pedido estilo OpenAI con stream le agrega
+  `stream_options.include_usage`: sin eso, el proveedor no informa el uso.
+- **Nunca queda abierta.** Gasta tus llaves: fuera de loopback necesita
+  `COGO_MCP_TOKEN` o `AUTH_MODE=federado`.
+- **Con suscripción (Claude Pro/Max, ChatGPT), no.** La puerta es para uso con
+  llave de API.
 
 ---
 

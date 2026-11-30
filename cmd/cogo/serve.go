@@ -74,6 +74,11 @@ func cmdServe(args []string) error {
 		return err
 	}
 	authn.SetVerifierConPerfil(verificadorConAudiencia(store, oauthSrv))
+	// La puerta de los modelos, si hay alguna llave de proveedor.
+	puerta, gasto, err := configurarPuerta(*dir, *httpAddr, authn)
+	if err != nil {
+		return err
+	}
 
 	// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
 	if err := checkExposure(*httpAddr, authn); err != nil {
@@ -83,11 +88,17 @@ func cmdServe(args []string) error {
 	mux.Handle("/mcp", handler)
 	mux.HandleFunc("/healthz", salud(*dir))
 	montarOAuth(mux, oauthSrv)
+	if puerta != nil {
+		mux.Handle("/gw/", puerta)
+	}
 	visor := web.New(*dir, today, store)
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
 	visor.UsarRadiografias(opciones.radiografiasEncendidas())
 	if oauthSrv != nil {
 		visor.UsarLoginApps(oauthSrv.Resource()) // el asistente ofrece conectar las apps de chat
+	}
+	if puerta != nil {
+		visor.UsarGasto(resumenDeGasto(*dir, gasto), puerta.Proveedores())
 	}
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })

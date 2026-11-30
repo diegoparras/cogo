@@ -800,6 +800,9 @@ async function loadConfig() {
   // Las apps de chat se conectan si el login estándar de MCP está encendido.
   state.loginApps = !!c.login_apps;
   state.mcpUrl = c.mcp_url || (location.origin + "/mcp");
+  // La puerta de los modelos: si está encendida, aparece la pestaña Gasto.
+  state.puerta = c.puerta || [];
+  $$(".tab[data-view=gasto]").forEach(n => n.classList.toggle("hidden", !state.puerta.length));
   // Guard y Veracidad solo se ven si el servidor las encendió (-perfil todo).
   const radio = !!c.radiografias;
   $$(".tab-group.radiografias, .tab-div").forEach(n => n.classList.toggle("hidden", !radio));
@@ -881,7 +884,7 @@ function render() {
   const main = el("div", "view-root");
   host.appendChild(main);
   if (state.editing) { renderEditor(main); return; }
-  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, guard: renderGuard, xray: renderVeracidad }[state.view])(main);
+  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, gasto: renderGasto, guard: renderGuard, xray: renderVeracidad }[state.view])(main);
 }
 
 // ---------- vault ----------
@@ -1007,8 +1010,66 @@ function instruccionesCliente(id, token) {
   if (id === "claude-code") bloque("2 · En el .mcp.json de tu proyecto:", JSON.stringify({ mcpServers: { cogo: { type: "http", url, headers: { Authorization: "Bearer ${COGO_TOKEN}" } } } }, null, 2));
   if (id === "cursor") bloque("2 · En el .cursor/mcp.json de tu proyecto:", JSON.stringify({ mcpServers: { cogo: { url, headers: { Authorization: "Bearer ${env:COGO_TOKEN}" } } } }, null, 2));
   if (id === "codex") bloque("2 · En ~/.codex/config.toml:", "[mcp_servers.cogo]\nurl = \"" + url + "\"\nbearer_token_env_var = \"COGO_TOKEN\"");
+  if (id === "claude-code" && (state.puerta || []).includes("anthropic")) {
+    bloque("3 · Opcional, para que COGO mida lo que gastás (con llave de API, no con suscripción):",
+      "export ANTHROPIC_BASE_URL=" + location.origin + "/gw/anthropic\nexport ANTHROPIC_AUTH_TOKEN=$COGO_TOKEN");
+  }
+  if ((id === "cursor" || id === "codex") && (state.puerta || []).includes("openai")) {
+    bloque("3 · Opcional, para que COGO mida lo que gastás: si la herramienta deja cambiar la dirección de OpenAI, usá esta, con tu token de COGO como llave:",
+      location.origin + "/gw/openai/v1");
+  }
   box.appendChild(el("p", "asis-txt", "Al conectarse, la IA recibe sola las reglas de COGO."));
   return box;
+}
+
+// ---------- gasto (la puerta de los modelos) ----------
+// Lo que tus IAs gastaron, medido pedido por pedido en la puerta: tokens y,
+// si cargaste los precios, dólares. Es la línea de base contra la que se va a
+// medir cualquier ahorro.
+function fmtUSD(n) { return "US$ " + (n || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function fmtNum(n) { return (n || 0).toLocaleString("es-AR"); }
+async function renderGasto(main) {
+  viewHead(main, "Suite Escriba · Memoria", "Gasto",
+    "Lo que tus IAs gastaron, medido en la puerta de COGO pedido por pedido. Solo se guardan los números, nunca el contenido.");
+  const dias = state.gastoDias || 7;
+  const barra = el("div", "viewbar");
+  [[7, "esta semana"], [30, "últimos 30 días"]].forEach(([d, t]) => {
+    const b = el("button", "pilltog" + (d === dias ? " on" : ""), t);
+    b.addEventListener("click", () => { state.gastoDias = d; render(); });
+    barra.appendChild(b);
+  });
+  main.appendChild(barra);
+  const r = await apiOrError("/api/gasto?dias=" + dias);
+  if (!r.ok) { main.appendChild(el("div", "empty", r.apagada ? "La puerta de los modelos está apagada: se enciende con la llave de algún proveedor en el servidor." : (r.error || "No se pudo leer el gasto."))); return; }
+  const res = r.resumen, t = res.total;
+  const tarjetas = el("div", "gasto-tarjetas");
+  const tarjeta = (num, txt) => { const c = el("div", "gasto-tarjeta"); c.appendChild(el("div", "gasto-num", num)); c.appendChild(el("div", "gasto-txt", txt)); tarjetas.appendChild(c); };
+  const parcial = res.sin_precio && res.sin_precio.length;
+  tarjeta(parcial && !t.costo_usd ? "—" : fmtUSD(t.costo_usd), parcial ? "gastado, sin contar los modelos sin precio" : "gastado");
+  tarjeta(fmtNum(t.pedidos), "pedidos" + (t.errores ? " · " + fmtNum(t.errores) + " con error" : ""));
+  const entradaTotal = t.entrada + t.cache_lectura + t.cache_escritura;
+  tarjeta(entradaTotal ? Math.round(100 * t.cache_lectura / entradaTotal) + "%" : "—", "de la entrada salió del caché");
+  tarjeta(fmtNum(t.salida), "tokens escritos por los modelos");
+  main.appendChild(tarjetas);
+  if (res.sin_precio && res.sin_precio.length) {
+    main.appendChild(el("p", "gasto-nota", "Sin precio cargado: " + res.sin_precio.join(", ") + ". Para ver dólares, cargá los precios en .cogo/precios.json del vault (dólares por millón de tokens). COGO no los inventa."));
+  }
+  const tabla = (titulo, grupos, etiqueta) => {
+    const filas = Object.entries(grupos || {}).sort((a, b) => b[1].pedidos - a[1].pedidos);
+    if (!filas.length) return;
+    main.appendChild(el("h3", "deidad-h3", titulo));
+    const tb = el("table", "gasto-tabla");
+    const h = el("tr"); ["", "pedidos", "entrada", "caché", "salida", "US$"].forEach(x => h.appendChild(el("th", null, x))); tb.appendChild(h);
+    filas.forEach(([k, v]) => {
+      const f = el("tr");
+      [etiqueta(k), fmtNum(v.pedidos), fmtNum(v.entrada), fmtNum(v.cache_lectura), fmtNum(v.salida), v.costo_usd ? fmtUSD(v.costo_usd) : "—"].forEach(x => f.appendChild(el("td", null, x)));
+      tb.appendChild(f);
+    });
+    main.appendChild(tb);
+  };
+  tabla("Por modelo", res.por_modelo, k => k || "(sin modelo)");
+  tabla("Por quién", res.por_quien, k => (k || "local").replace(/^token:/, ""));
+  if (!t.pedidos) main.appendChild(el("div", "empty", "Todavía no pasó ningún pedido por la puerta. Conectá una herramienta desde el asistente o desde Conexiones MCP."));
 }
 
 // stateLabel names the lifecycle state in Spanish for the badge.

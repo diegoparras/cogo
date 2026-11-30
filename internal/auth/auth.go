@@ -286,13 +286,18 @@ func (a *Auth) bearer(r *http.Request) string {
 	const p = "Bearer "
 	h := r.Header.Get("Authorization")
 	if !strings.HasPrefix(h, p) {
+		// En la puerta de los modelos, una herramienta estilo Anthropic manda
+		// la llave en x-api-key: ahí va el token de COGO.
+		if strings.HasPrefix(r.URL.Path, "/gw/") {
+			return strings.TrimSpace(r.Header.Get("X-Api-Key"))
+		}
 		return ""
 	}
 	return strings.TrimSpace(h[len(p):])
 }
 
 func protected(path string) bool {
-	return strings.HasPrefix(path, "/api/") || path == "/mcp"
+	return strings.HasPrefix(path, "/api/") || path == "/mcp" || strings.HasPrefix(path, "/gw/")
 }
 
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {

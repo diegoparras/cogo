@@ -920,3 +920,15 @@ canvas.graph-canvas:active { cursor: grabbing; }
 .asis-cliente.on { border-color: var(--accent); box-shadow: var(--ring); }
 .asis-inst { display: flex; flex-direction: column; gap: 8px; }
 .asis-inst .mini { align-self: flex-start; }
+
+/* ---- gasto (Fase 2) ---- */
+.gasto-tarjetas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+@media (max-width: 720px) { .gasto-tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gasto-tarjeta { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); padding: 14px 16px; box-shadow: var(--shadow); }
+.gasto-num { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.gasto-txt { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.gasto-nota { font-size: 12.5px; color: var(--muted); max-width: 640px; }
+.gasto-tabla { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; }
+.gasto-tabla th { text-align: right; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.gasto-tabla td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.gasto-tabla th:first-child, .gasto-tabla td:first-child { text-align: left; font-family: inherit; }

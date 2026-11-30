@@ -80,6 +80,10 @@ type Server struct {
 	// loginApps es la URL pública del /mcp cuando el login estándar de MCP
 	// está encendido: el asistente ofrece conectar las apps de chat.
 	loginApps string
+	// gasto resume lo medido por la puerta de los modelos (nil = apagada) y
+	// proveedores dice cuáles están encendidos.
+	gasto       func(dias int) any
+	proveedores []string
 
 	mu       sync.RWMutex
 	provider llm.Provider
@@ -136,6 +140,7 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	mux.Handle("/", servidorDeAssets(sub)) // con ETag por contenido: ver assets_http.go
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/importar/github", s.handleImportarGitHub)
+	mux.HandleFunc("/api/gasto", s.handleGasto)
 	mux.HandleFunc("/api/notes", s.handleNotes)
 	mux.HandleFunc("/api/pack", s.handlePack)
 	mux.HandleFunc("/api/graph", s.handleGraph)
@@ -877,6 +882,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"radiografias":     s.radiografias,
 		"login_apps":       s.loginApps != "",
 		"mcp_url":          s.loginApps,
+		"puerta":           s.proveedores,
 	})
 }
 
@@ -888,6 +894,25 @@ func perfilValido(p string) bool {
 		return true
 	}
 	return false
+}
+
+// UsarGasto enciende la vista de lo gastado: la puerta de los modelos está
+// prendida con esos proveedores.
+func (s *Server) UsarGasto(resumen func(dias int) any, proveedores []string) {
+	s.gasto, s.proveedores = resumen, proveedores
+}
+
+// handleGasto: GET /api/gasto?dias=7.
+func (s *Server) handleGasto(w http.ResponseWriter, r *http.Request) {
+	if s.gasto == nil {
+		writeJSON(w, map[string]any{"ok": false, "apagada": true})
+		return
+	}
+	dias := 7
+	if d, err := strconv.Atoi(r.URL.Query().Get("dias")); err == nil && d > 0 && d <= 90 {
+		dias = d
+	}
+	writeJSON(w, map[string]any{"ok": true, "dias": dias, "resumen": s.gasto(dias)})
 }
 
 // UsarLoginApps avisa que las apps de chat se pueden conectar con el login
