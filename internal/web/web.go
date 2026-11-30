@@ -132,6 +132,7 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	}
 	mux.Handle("/", servidorDeAssets(sub)) // con ETag por contenido: ver assets_http.go
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/importar/github", s.handleImportarGitHub)
 	mux.HandleFunc("/api/notes", s.handleNotes)
 	mux.HandleFunc("/api/pack", s.handlePack)
 	mux.HandleFunc("/api/graph", s.handleGraph)

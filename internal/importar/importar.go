@@ -192,26 +192,47 @@ func Fuentes(raiz string) ([]string, error) {
 		}
 		nombre := d.Name()
 		if d.IsDir() {
-			switch strings.ToLower(nombre) {
-			case ".git", "node_modules", "vendor", ".cogo", "dist", "build", "target", ".next":
+			if carpetaSalteada(nombre) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(strings.ToLower(nombre), ".md") {
-			return nil
-		}
 		rel, _ := filepath.Rel(raiz, p)
-		rel = filepath.ToSlash(rel)
-		top := strings.ToUpper(nombre)
-		enDocs := strings.HasPrefix(rel, "docs/") || strings.Contains(rel, "/adr/") || strings.HasPrefix(rel, "adr/") || strings.Contains(rel, "/decisions/")
-		if top == "CLAUDE.MD" || top == "AGENTS.MD" || top == "README.MD" || enDocs {
-			out = append(out, rel)
+		if EsFuente(filepath.ToSlash(rel)) {
+			out = append(out, filepath.ToSlash(rel))
 		}
 		return nil
 	})
 	sort.Strings(out)
 	return out, err
+}
+
+func carpetaSalteada(nombre string) bool {
+	switch strings.ToLower(nombre) {
+	case ".git", "node_modules", "vendor", ".cogo", "dist", "build", "target", ".next":
+		return true
+	}
+	return false
+}
+
+// EsFuente dice si una ruta relativa (con /) es de las que se importan: los
+// archivos de instrucciones, el README y lo que vive en docs/, adr/ o
+// decisions/. Sirve igual para una carpeta en disco que para el árbol de un
+// repo de GitHub.
+func EsFuente(rel string) bool {
+	partes := strings.Split(rel, "/")
+	for _, p := range partes[:len(partes)-1] {
+		if carpetaSalteada(p) {
+			return false
+		}
+	}
+	nombre := partes[len(partes)-1]
+	if !strings.HasSuffix(strings.ToLower(nombre), ".md") {
+		return false
+	}
+	top := strings.ToUpper(nombre)
+	enDocs := strings.HasPrefix(rel, "docs/") || strings.Contains(rel, "/adr/") || strings.HasPrefix(rel, "adr/") || strings.Contains(rel, "/decisions/")
+	return top == "CLAUDE.MD" || top == "AGENTS.MD" || top == "README.MD" || enDocs
 }
 
 // Resumen es lo que se le cuenta a quien importó.
@@ -230,6 +251,30 @@ type Opciones struct {
 	Existe func(id string) bool
 	// MaxCuerpo recorta el cuerpo de la nota (0 = 1500 caracteres).
 	MaxCuerpo int
+	// Citar arma la referencia de evidencia de una sección. nil = Seccion.Cita
+	// (archivo:línea, para una carpeta en disco); CitaGitHub para un repo.
+	Citar func(Seccion) string
+}
+
+// Archivo es un documento ya leído, venga de disco o de GitHub.
+type Archivo struct {
+	Rel       string // ruta relativa a la raíz, con /
+	Contenido []byte
+}
+
+// CitaGitHub cita una sección como github://owner/repo@ref/ruta:líneas, la
+// forma que COGO sabe volver a chequear contra el repo (ver internal/ghsource).
+func CitaGitHub(owner, repo, ref string) func(Seccion) string {
+	base := "github://" + owner + "/" + repo
+	if ref != "" {
+		base += "@" + ref
+	}
+	return func(s Seccion) string {
+		if s.Hasta > s.Linea {
+			return fmt.Sprintf("%s/%s:%d-%d", base, s.Archivo, s.Linea, s.Hasta)
+		}
+		return fmt.Sprintf("%s/%s:%d", base, s.Archivo, s.Linea)
+	}
 }
 
 // Notas arma las notas de una raíz sin escribir nada: la escritura es del
@@ -238,25 +283,45 @@ func Notas(raiz string, o Opciones) ([]*core.Note, Resumen, error) {
 	if strings.TrimSpace(o.Proyecto) == "" {
 		return nil, Resumen{}, fmt.Errorf("importar: hace falta el proyecto")
 	}
+	fuentes, err := Fuentes(raiz)
+	if err != nil {
+		return nil, Resumen{Saltadas: map[string]int{}}, err
+	}
+	var archivos []Archivo
+	ilegibles := 0
+	for _, rel := range fuentes {
+		b, err := os.ReadFile(filepath.Join(raiz, filepath.FromSlash(rel)))
+		if err != nil {
+			ilegibles++
+			continue
+		}
+		archivos = append(archivos, Archivo{Rel: rel, Contenido: b})
+	}
+	notas, r := NotasDe(archivos, o)
+	if ilegibles > 0 {
+		r.Saltadas["ilegible"] += ilegibles
+	}
+	return notas, r, nil
+}
+
+// NotasDe arma las notas de documentos ya leídos, sin escribir nada. Es el
+// corazón de Notas, separado para que el visor pueda importar un repo de
+// GitHub sin bajarlo a disco.
+func NotasDe(archivos []Archivo, o Opciones) ([]*core.Note, Resumen) {
 	max := o.MaxCuerpo
 	if max <= 0 {
 		max = 1500
 	}
-	r := Resumen{Saltadas: map[string]int{}}
-	fuentes, err := Fuentes(raiz)
-	if err != nil {
-		return nil, r, err
+	citar := o.Citar
+	if citar == nil {
+		citar = Seccion.Cita
 	}
+	r := Resumen{Saltadas: map[string]int{}}
 	var notas []*core.Note
 	vistos := map[string]bool{}
-	for _, rel := range fuentes {
-		b, err := os.ReadFile(filepath.Join(raiz, filepath.FromSlash(rel)))
-		if err != nil {
-			r.Saltadas["ilegible"]++
-			continue
-		}
+	for _, a := range archivos {
 		r.Archivos++
-		for _, s := range Seccionar(rel, b) {
+		for _, s := range Seccionar(a.Rel, a.Contenido) {
 			r.Secciones++
 			if !Afirma(s.Titulo, s.Cuerpo) {
 				r.Saltadas["no afirma nada"]++
@@ -283,10 +348,10 @@ func Notas(raiz string, o Opciones) ([]*core.Note, Resumen, error) {
 				// La fecha en que el instrumento leyó el documento: ahí arranca
 				// el reloj de frescura. Sin fecha, el motor la da por expirada.
 				LastVerified: o.Hoy,
-				Evidence:     []core.Evidence{{Kind: "file_read", Ref: s.Cita()}},
+				Evidence:     []core.Evidence{{Kind: "file_read", Ref: citar(s)}},
 			})
 			r.Creadas = append(r.Creadas, id)
 		}
 	}
-	return notas, r, nil
+	return notas, r
 }

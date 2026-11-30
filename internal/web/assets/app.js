@@ -882,21 +882,124 @@ function render() {
 }
 
 // ---------- vault ----------
+// renderWelcome es el asistente de inicio: tres pasos para no arrancar con el
+// vault vacío ni con las IAs desconectadas. 1) el proyecto y, si hay, su repo
+// de GitHub, cuya documentación entra como notas amarillas; 2) un modelo para
+// COGO, opcional; 3) conectar las IAs, cada una con un token de su perfil.
 function renderWelcome(main) {
-  const w = el("div", "welcome");
+  const w = el("div", "welcome asis");
   const img = el("img", "welcome-logo"); img.src = "/cogo.svg"; img.alt = "";
   w.appendChild(img);
-  w.appendChild(el("h2", "welcome-h", "Tu vault está vacío"));
-  w.appendChild(el("p", "welcome-sub", "COGO recuerda lo que sabés de tu proyecto y le pone un color de confianza. Cada nota dice qué tan confiable es —y por qué."));
-  const leg = el("div", "welcome-legend");
-  [["green", "verde · verificado"], ["yellow", "amarillo · probable"], ["red", "rojo · suposición"]].forEach(([c, t]) => {
-    const s = el("span", "lg " + cls(c)); s.appendChild(el("span", "dot")); s.appendChild(el("span", null, t)); leg.appendChild(s);
-  });
-  w.appendChild(leg);
-  const btn = el("button", "welcome-btn", "Crear primera nota");
-  btn.addEventListener("click", () => openEditor(null));
-  w.appendChild(btn);
+  w.appendChild(el("h2", "welcome-h", "Empecemos"));
+  w.appendChild(el("p", "welcome-sub", "Tres pasos y tus IAs comparten lo que saben, cada cosa con un color que dice cuánto confiar: verde probado, amarillo dicho, rojo suposición."));
+  const pasos = el("div", "asis-pasos");
+  const cuerpo = el("div", "asis-cuerpo");
+  w.appendChild(pasos); w.appendChild(cuerpo);
   main.appendChild(w);
+  const titulos = ["Tu proyecto", "Un modelo para COGO", "Conectá tus IAs"];
+  const datos = { proyecto: "" };
+  function ir(n) {
+    pasos.innerHTML = "";
+    titulos.forEach((t, k) => pasos.appendChild(el("span", "asis-paso" + (k === n ? " on" : k < n ? " ok" : ""), (k + 1) + " · " + t)));
+    cuerpo.innerHTML = "";
+    [paso1, paso2, paso3][n]();
+  }
+  function boton(texto, clase, accion) {
+    const b = el("button", clase || null, texto);
+    b.addEventListener("click", accion);
+    return b;
+  }
+  function botonera(...bs) { const b = el("div", "asis-botones"); bs.forEach(x => b.appendChild(x)); cuerpo.appendChild(b); }
+
+  function paso1() {
+    cuerpo.appendChild(el("p", "asis-txt", "¿Cómo se llama tu proyecto? Si tiene un repo en GitHub, COGO lee su README, sus docs y sus decisiones, y las anota en amarillo: dichas, todavía sin probar."));
+    const proy = el("input"); proy.placeholder = "nombre del proyecto, por ejemplo fisherboy"; proy.value = datos.proyecto;
+    const repo = el("input"); repo.placeholder = "repo de GitHub (opcional), por ejemplo owner/repo";
+    cuerpo.appendChild(proy); cuerpo.appendChild(repo);
+    const msg = el("div", "asis-msg");
+    cuerpo.appendChild(msg);
+    let importado = false;
+    const seguir = boton("Seguir", null, async () => {
+      datos.proyecto = proy.value.trim();
+      if (importado || !repo.value.trim()) { ir(1); return; }
+      seguir.disabled = true; msg.className = "asis-msg"; msg.textContent = "Leyendo el repo…";
+      const r = await apiOrError("/api/importar/github", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: repo.value.trim(), project: datos.proyecto }) });
+      seguir.disabled = false;
+      if (!r.ok) { msg.className = "asis-msg bad"; msg.textContent = "No pude leerlo: " + r.error + ". Podés borrar el repo y seguir sin él."; return; }
+      importado = true;
+      datos.proyecto = r.project;
+      const n = (r.creadas || []).length;
+      msg.className = "asis-msg good";
+      msg.textContent = n
+        ? "Listo: " + n + " cosa" + (n === 1 ? "" : "s") + " de " + r.archivos + " documento" + (r.archivos === 1 ? "" : "s") + " entraron en amarillo."
+        : "Leí " + r.archivos + " documento(s) pero no encontré nada para anotar.";
+    });
+    botonera(seguir);
+  }
+
+  function paso2() {
+    cuerpo.appendChild(el("p", "asis-txt", "Opcional. Con un modelo propio, uno local en Ollama o cualquiera compatible con OpenAI, COGO detecta contradicciones entre notas. Sin modelo, todo lo demás funciona igual."));
+    botonera(boton("Configurar ahora", "ghost", openSettings), boton("Seguir", null, () => ir(2)));
+  }
+
+  function paso3() {
+    cuerpo.appendChild(el("p", "asis-txt", "Elegí dónde usás cada IA. COGO crea una llave para cada una, con las herramientas que le corresponden: las de código ven todo; los chats, solo lo justo."));
+    const grilla = el("div", "asis-clientes");
+    const detalle = el("div", "asis-detalle");
+    CLIENTES_MCP.forEach(c => {
+      const b = boton(c.nombre, "ghost asis-cliente", async () => {
+        $$(".asis-cliente", grilla).forEach(x => x.classList.toggle("on", x === b));
+        detalle.innerHTML = "";
+        if (c.tipo === "chat") { detalle.appendChild(instruccionesCliente(c.id, "")); return; }
+        detalle.appendChild(el("div", "asis-msg", "Creando la llave para " + c.nombre + "…"));
+        const r = await apiOrError("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: c.nombre, profile: c.perfil }) });
+        detalle.innerHTML = "";
+        if (!r.ok) { detalle.appendChild(el("div", "asis-msg bad", "No se pudo crear la llave: " + r.error)); return; }
+        detalle.appendChild(instruccionesCliente(c.id, r.token));
+      });
+      grilla.appendChild(b);
+    });
+    cuerpo.appendChild(grilla); cuerpo.appendChild(detalle);
+    botonera(
+      boton("Prefiero escribir la primera nota", "ghost", () => openEditor(null)),
+      boton("Listo", null, () => { if (datos.proyecto) state.project = datos.proyecto; render(); }),
+    );
+  }
+  ir(0);
+}
+
+// Los clientes MCP y lo que ve cada uno. Las apps de chat todavía no: necesitan
+// el login estándar de MCP (OAuth), que COGO no tiene.
+const CLIENTES_MCP = [
+  { id: "claude-code", nombre: "Claude Code", perfil: "completo", tipo: "codigo" },
+  { id: "cursor", nombre: "Cursor", perfil: "completo", tipo: "codigo" },
+  { id: "codex", nombre: "Codex", perfil: "completo", tipo: "codigo" },
+  { id: "chat", nombre: "ChatGPT, Claude o Grok en la web", perfil: "simple", tipo: "chat" },
+];
+
+// instruccionesCliente: cómo conectar ese cliente con esa llave. La llave va a
+// una variable de entorno, nunca escrita en un archivo del repo.
+function instruccionesCliente(id, token) {
+  const box = el("div", "asis-inst");
+  const url = location.origin + "/mcp";
+  const bloque = (titulo, texto) => {
+    box.appendChild(el("div", "tk-cfg-lbl", titulo));
+    const pre = el("pre", "tk-cfg"); pre.textContent = texto; box.appendChild(pre);
+    const cp = el("button", "mini ghost", "copiar");
+    cp.addEventListener("click", () => { navigator.clipboard.writeText(texto).catch(() => {}); cp.textContent = "copiado"; setTimeout(() => cp.textContent = "copiar", 1200); });
+    box.appendChild(cp);
+  };
+  if (id === "chat") {
+    box.appendChild(el("p", "asis-txt", "Todavía no. Las apps de chat se conectan con el login estándar de MCP (OAuth), y COGO todavía no lo tiene: es el próximo paso. Mientras tanto, conectá una IA de código."));
+    return box;
+  }
+  box.appendChild(el("p", "asis-txt", "Guardá esta llave: no se vuelve a mostrar. Va en una variable de entorno, así no queda escrita en tu repo."));
+  bloque("1 · En la terminal donde abrís la IA:", "export COGO_TOKEN=" + token);
+  if (id === "claude-code") bloque("2 · En el .mcp.json de tu proyecto:", JSON.stringify({ mcpServers: { cogo: { type: "http", url, headers: { Authorization: "Bearer ${COGO_TOKEN}" } } } }, null, 2));
+  if (id === "cursor") bloque("2 · En el .cursor/mcp.json de tu proyecto:", JSON.stringify({ mcpServers: { cogo: { url, headers: { Authorization: "Bearer ${env:COGO_TOKEN}" } } } }, null, 2));
+  if (id === "codex") bloque("2 · En ~/.codex/config.toml:", "[mcp_servers.cogo]\nurl = \"" + url + "\"\nbearer_token_env_var = \"COGO_TOKEN\"");
+  box.appendChild(el("p", "asis-txt", "Al conectarse, la IA recibe sola las reglas de COGO."));
+  return box;
 }
 
 // stateLabel names the lifecycle state in Spanish for the badge.

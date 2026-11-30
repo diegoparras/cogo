@@ -159,3 +159,31 @@ func TestNotasNacenAmarillasYAncladas(t *testing.T) {
 		t.Fatalf("importar dos veces no crea nada: %d %v", len(otras), r2.Saltadas)
 	}
 }
+
+// El mismo importador sirve para un repo de GitHub: decide qué rutas del
+// árbol se importan y cita cada sección como github://, la forma que COGO
+// vuelve a chequear contra el repo.
+func TestImportarDesdeGitHub(t *testing.T) {
+	for rel, quiero := range map[string]bool{
+		"README.md": true, "docs/deploy.md": true, "CLAUDE.md": true, "adr/0001-db.md": true,
+		"src/main.go": false, "node_modules/x/README.md": false, "notas.md": false,
+	} {
+		if EsFuente(rel) != quiero {
+			t.Errorf("EsFuente(%q) = %v", rel, !quiero)
+		}
+	}
+	md := []byte("# Proyecto\n\n## La base está en Postgres 16\nUsamos Postgres 16 en producción, con réplicas de lectura en otra zona.\n")
+	notas, r := NotasDe([]Archivo{{Rel: "docs/arquitectura.md", Contenido: md}}, Opciones{
+		Proyecto: "demo", Hoy: core.MustDate("2026-11-30"), Citar: CitaGitHub("acme", "api", "main"),
+	})
+	if len(notas) != 1 || r.Archivos != 1 {
+		t.Fatalf("una nota de una sección: %d %+v", len(notas), r)
+	}
+	ref := notas[0].Evidence[0].Ref
+	if ref != "github://acme/api@main/docs/arquitectura.md:3-4" {
+		t.Fatalf("cita: %q", ref)
+	}
+	if o, rp, gr, p, ok := core.ParseGitHubRef(ref); !ok || o != "acme" || rp != "api" || gr != "main" || p != "docs/arquitectura.md" {
+		t.Errorf("la cita tiene que poder volver a chequearse: %v %s %s %s %s", ok, o, rp, gr, p)
+	}
+}

@@ -902,3 +902,21 @@ canvas.graph-canvas:active { cursor: grabbing; }
 .sg-guarda { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
 .sg-emisor { font-size: 11px; color: var(--muted); }
 .sg-cuando { font-size: 11px; color: var(--muted); min-width: 74px; text-align: right; }
+
+/* ---- asistente de inicio (Fase 1) ---- */
+.asis { max-width: 560px; text-align: left; align-items: stretch; }
+.asis .welcome-logo, .asis .welcome-h, .asis .welcome-sub { align-self: center; text-align: center; }
+.asis-pasos { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 6px 0 4px; }
+.asis-paso { font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.asis-paso.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.asis-paso.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.asis-cuerpo { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); }
+.asis-txt { margin: 0; color: var(--muted-2); font-size: 14px; line-height: 1.5; }
+.asis-msg { font-size: 13px; color: var(--muted); }
+.asis-msg.good { color: var(--ok); }
+.asis-msg.bad { color: var(--err); }
+.asis-botones { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
+.asis-clientes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.asis-cliente.on { border-color: var(--accent); box-shadow: var(--ring); }
+.asis-inst { display: flex; flex-direction: column; gap: 8px; }
+.asis-inst .mini { align-self: flex-start; }
