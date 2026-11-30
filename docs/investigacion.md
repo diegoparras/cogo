@@ -429,3 +429,43 @@ bien hecha. Ojo: el contador actual (`internal/savings`) es una estimación
 
 **Privacidad:** Decisions es OpenAI: lo sensible va a un juez local (Jev-Omni
 pide GPU y unos 50 GB según el post; o un modelo chico en Ollama).
+
+---
+
+## La cabeza del pulpo y el formato COGO (2026-11-30)
+
+**La idea del dueño.** La cabeza memoriza todo lo que se hace en los modelos.
+Un modelo chico y barato lo resume y lo pasa a un **formato COGO**
+estandarizado, que es lo que leen los demás. COGO guarda todo lo que se volcó y
+lo prioriza por prueba.
+
+**Tres capas:**
+1. *El archivo*: todo, crudo, tal cual pasó. Inmutable, guardado por hash, con
+   el escáner de secretos antes de guardar y vencimiento (el crudo puede vencer
+   a los 90 días; lo que se sabe queda).
+2. *El formato COGO*: afirmaciones cortas, una por tarjeta, cada una apuntando
+   al pedazo exacto del archivo de donde salió (ancla, como la materialidad de
+   hoy).
+3. *El paquete*: lo que recibe cada IA. Ordenado por prueba (probado → dicho →
+   en disputa → preguntas), recortado por riesgo y filtrado por destino.
+
+**Reglas que lo hacen confiable:**
+- *El resumen nunca sube la confianza.* Lo que escribe el modelo chico entra
+  como "dicho". Solo el perito prueba.
+- *El resumen es un índice, no la fuente.* Siempre se puede volver al crudo; si
+  el resumen no coincide con el crudo, gana el crudo.
+- *Una afirmación, muchas voces.* Si tres modelos dicen lo mismo, es una
+  tarjeta con tres fuentes. Si dicen lo contrario, es una disputa.
+- *Dos modelos chicos, dos trabajos.* Uno generativo y local (Ollama) extrae y
+  resume. Uno de decisiones (Decisions de OpenAI o Jev) contesta preguntas
+  cerradas: ¿es la misma que esta?, ¿la contradice?, ¿qué tan grave es? Los dos
+  proponen; las reglas de COGO deciden.
+
+**Qué ve de verdad la cabeza.** "Todo" solo pasa por la puerta 2 (gateway): ahí
+ve cada pedido y cada respuesta. Por la puerta 1 (apps de chat por MCP) solo ve
+lo que el modelo decide contarle.
+
+**El formato COGO ya existe en un 80%:** es el frontmatter de las notas de hoy,
+simplificado. Campos: afirmación, tipo, quién, cuándo, de dónde salió (ancla al
+crudo, archivo:línea o test), estado, vence, depende de. Es la semilla del
+estándar.
