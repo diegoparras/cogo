@@ -77,6 +77,9 @@ type Server struct {
 	// radiografias dice si Guard y Xray están encendidas. Apagadas, el visor
 	// esconde sus pestañas: no son memoria, y quien no las pidió no las ve.
 	radiografias bool
+	// loginApps es la URL pública del /mcp cuando el login estándar de MCP
+	// está encendido: el asistente ofrece conectar las apps de chat.
+	loginApps string
 
 	mu       sync.RWMutex
 	provider llm.Provider
@@ -872,6 +875,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"saved_tokens": sv.Total, "saved_packs": sv.Packs,
 		"artifact_backend": artifact.FromEnv(s.dir).Backend(),
 		"radiografias":     s.radiografias,
+		"login_apps":       s.loginApps != "",
+		"mcp_url":          s.loginApps,
 	})
 }
 
@@ -884,6 +889,10 @@ func perfilValido(p string) bool {
 	}
 	return false
 }
+
+// UsarLoginApps avisa que las apps de chat se pueden conectar con el login
+// estándar de MCP, en esa dirección.
+func (s *Server) UsarLoginApps(mcpURL string) { s.loginApps = mcpURL }
 
 // UsarRadiografias enciende o apaga las pestañas de Guard y Veracidad en el
 // visor, con el mismo criterio que `serve -perfil` usa para el MCP.

@@ -46,6 +46,10 @@ type Auth struct {
 	// matched. Wired by the server so this package stays free of the store's I/O.
 	verify func(secret string) (label string, readOnly bool, perfil string, ok bool)
 
+	// desafio es el WWW-Authenticate de un 401 del /mcp cuando el login
+	// estándar de MCP está encendido ("" = apagado).
+	desafio string
+
 	mu    sync.Mutex
 	flows map[string]flow // login state -> PKCE verifier + nonce
 }
@@ -57,6 +61,10 @@ type Auth struct {
 func (a *Auth) SetVerifier(f func(secret string) (string, bool, bool)) {
 	a.verify = func(s string) (string, bool, string, bool) { l, ro, ok := f(s); return l, ro, "", ok }
 }
+
+// SetDesafio fija el WWW-Authenticate que lleva un 401 del /mcp: con el login
+// estándar de MCP, apunta a los metadatos del recurso protegido.
+func (a *Auth) SetDesafio(h string) { a.desafio = h }
 
 // SetVerifierConPerfil es SetVerifier para un almacén que además guarda el
 // perfil de cada token: qué tools ve esa conexión ("" = el del servidor).
@@ -223,6 +231,11 @@ func (a *Auth) Gate(next http.Handler) http.Handler {
 		if a.enabled && protected(r.URL.Path) {
 			caller, readOnly, perfil, ok := a.grant(r)
 			if !ok {
+				// Con el login estándar encendido, el 401 del /mcp le dice al
+				// cliente dónde están los metadatos (RFC 9728, MCP 2026-07-28).
+				if a.desafio != "" && r.URL.Path == "/mcp" {
+					w.Header().Set("WWW-Authenticate", a.desafio)
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

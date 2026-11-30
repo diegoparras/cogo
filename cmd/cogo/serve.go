@@ -68,10 +68,12 @@ func cmdServe(args []string) error {
 	// revocable, with optional expiry and read-only scope. Adds an authorization
 	// path to the gate; the root COGO_MCP_TOKEN / OIDC still bootstraps it.
 	store := tokens.Open(*dir)
-	authn.SetVerifierConPerfil(func(secret string) (string, bool, string, bool) {
-		t, ok := store.Verify(secret, today().String())
-		return t.Label, t.ReadOnly, t.Profile, ok
-	})
+	// El login estándar de MCP, para las apps de chat (COGO_PUBLIC_URL).
+	oauthSrv, err := configurarOAuth(authn, store)
+	if err != nil {
+		return err
+	}
+	authn.SetVerifierConPerfil(verificadorConAudiencia(store, oauthSrv))
 
 	// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
 	if err := checkExposure(*httpAddr, authn); err != nil {
@@ -80,9 +82,13 @@ func cmdServe(args []string) error {
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", handler)
 	mux.HandleFunc("/healthz", salud(*dir))
+	montarOAuth(mux, oauthSrv)
 	visor := web.New(*dir, today, store)
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
 	visor.UsarRadiografias(opciones.radiografiasEncendidas())
+	if oauthSrv != nil {
+		visor.UsarLoginApps(oauthSrv.Resource()) // el asistente ofrece conectar las apps de chat
+	}
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
 	if j, err := journalDe(*dir); err == nil {

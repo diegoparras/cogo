@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/diegoparras/cogo/internal/atomico"
 )
@@ -35,6 +36,17 @@ type Token struct {
 	// el perfil del servidor. El almacén lo guarda; quién lo valida es quien
 	// lo emite (el visor o la CLI), que conoce los perfiles.
 	Profile string `json:"profile,omitempty"`
+
+	// Los permisos otorgados por el login estándar de MCP (OAuth) viven acá
+	// también, para que se vean, se revoquen y se auditen igual que los demás.
+	// Hash es entonces el de la llave de acceso, que vence pronto; la de
+	// renovación rota en cada uso.
+	Kind        string `json:"kind,omitempty"`      // "" = emitido a mano · "oauth" = otorgado por login
+	ClientID    string `json:"client_id,omitempty"` // la URL CIMD del cliente
+	Resource    string `json:"resource,omitempty"`  // la audiencia: la URI canónica del /mcp
+	AccessExp   int64  `json:"access_exp,omitempty"`
+	RefreshHash string `json:"refresh_hash,omitempty"`
+	RefreshExp  int64  `json:"refresh_exp,omitempty"`
 }
 
 // Store is the in-memory + on-disk set of tokens. One instance per COGO process,
@@ -43,6 +55,17 @@ type Store struct {
 	dir  string
 	mu   sync.Mutex
 	toks []Token
+	now  func() time.Time
+}
+
+// SetClock cambia el reloj del almacén (para probar los vencimientos).
+func (s *Store) SetClock(now func() time.Time) { s.mu.Lock(); s.now = now; s.mu.Unlock() }
+
+func (s *Store) ahora() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // Open reads the store from <dir>/.cogo/tokens.json (missing file = empty).
@@ -82,6 +105,7 @@ func (s *Store) List() []Token {
 	copy(out, s.toks)
 	for i := range out {
 		out[i].Hash = ""
+		out[i].RefreshHash = ""
 	}
 	return out
 }
@@ -141,12 +165,16 @@ func (s *Store) Verify(secret, today string) (Token, bool) {
 		if s.toks[i].Expires != "" && today > s.toks[i].Expires {
 			return Token{}, false // expired (ISO dates compare lexicographically)
 		}
+		if s.toks[i].Kind == KindOAuth && s.ahora().Unix() >= s.toks[i].AccessExp {
+			return Token{}, false // la llave de acceso venció: el cliente renueva
+		}
 		if s.toks[i].LastUsed != today {
 			s.toks[i].LastUsed = today
 			_ = s.saveLocked() // throttled: one write per token per day
 		}
 		t := s.toks[i]
 		t.Hash = ""
+		t.RefreshHash = ""
 		return t, true
 	}
 	return Token{}, false

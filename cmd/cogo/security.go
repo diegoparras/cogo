@@ -106,6 +106,8 @@ var rutasDeAdministracion = []string{
 	"/api/evidence-roots", "/api/github/map",
 	// Importar un repo escribe decenas de notas de una vez: lo hace el dueño.
 	"/api/importar",
+	// Aprobar que una app de chat entre es de una persona.
+	"/api/oauth",
 	// Importar ejecuciones es fabricar `verified` desde afuera: solo el dueño.
 	"/api/journal",
 }

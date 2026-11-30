@@ -797,6 +797,9 @@ async function loadConfig() {
   state.tokens = c.tokens || 0;
   state.savedTokens = c.saved_tokens || 0;
   updateTokenBadge();
+  // Las apps de chat se conectan si el login estándar de MCP está encendido.
+  state.loginApps = !!c.login_apps;
+  state.mcpUrl = c.mcp_url || (location.origin + "/mcp");
   // Guard y Veracidad solo se ven si el servidor las encendió (-perfil todo).
   const radio = !!c.radiografias;
   $$(".tab-group.radiografias, .tab-div").forEach(n => n.classList.toggle("hidden", !radio));
@@ -990,7 +993,13 @@ function instruccionesCliente(id, token) {
     box.appendChild(cp);
   };
   if (id === "chat") {
-    box.appendChild(el("p", "asis-txt", "Todavía no. Las apps de chat se conectan con el login estándar de MCP (OAuth), y COGO todavía no lo tiene: es el próximo paso. Mientras tanto, conectá una IA de código."));
+    if (!state.loginApps) {
+      box.appendChild(el("p", "asis-txt", "Para conectar las apps de chat, COGO necesita una dirección pública con https: quien lo instaló la configura (COGO_PUBLIC_URL). Mientras tanto, conectá una IA de código."));
+      return box;
+    }
+    box.appendChild(el("p", "asis-txt", "Acá no hace falta ninguna llave: la app te va a pedir que apruebes en COGO."));
+    bloque("1 · En la app, agregá un conector personalizado (MCP) con esta dirección:", state.mcpUrl);
+    box.appendChild(el("p", "asis-txt", "2 · La app te manda a COGO: elegí qué puede ver y tocá Permitir. Lo podés revocar cuando quieras desde Conexiones MCP."));
     return box;
   }
   box.appendChild(el("p", "asis-txt", "Guardá esta llave: no se vuelve a mostrar. Va en una variable de entorno, así no queda escrita en tu repo."));
@@ -2257,6 +2266,7 @@ function tokenRow(t, refresh) {
   const head = el("div", "tk-name");
   head.appendChild(el("span", "tk-label", t.label));
   if (t.readonly) head.appendChild(el("span", "tk-ro", "solo lectura"));
+  if (t.kind === "oauth") head.appendChild(el("span", "tk-ro", "por login"));
   if (t.profile) head.appendChild(el("span", "tk-ro", { simple: "chat · 5 herramientas", completo: "código · 14 herramientas", todo: "todo · 16 herramientas" }[t.profile] || t.profile));
   info.appendChild(head);
   const parts = ["creado " + t.created, t.last_used ? "usado " + t.last_used : "sin usar"];

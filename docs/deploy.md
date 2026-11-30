@@ -221,6 +221,7 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | Variable | Default | Qué hace |
 |---|---|---|
 | `COGO_MCP_TOKEN` | — | token Bearer raíz (bootstrap/break-glass). Prende el **modo token**. |
+| `COGO_PUBLIC_URL` | — | dirección pública con https (`https://tu-dominio`). Prende el **login estándar de MCP** para las apps de chat (ver §10b). Necesita `COGO_MCP_TOKEN` o `AUTH_MODE=federado`. |
 | `AUTH_MODE` | `standalone` | `federado` prende el login OIDC (Lockatus). |
 | `LOCKATUS_ISSUER` | — | URL del proveedor OIDC (debe ser alcanzable desde el **navegador**). |
 | `LOCKATUS_CLIENT_ID` | — | id de la app registrada en Lockatus. |
@@ -387,6 +388,43 @@ lo verificado):
 - **Desde el CLI:** `cogo agents --claude --http https://tu-dominio/mcp > CLAUDE.md`
 
 Poné ese archivo en la raíz de tu repo y el agente arranca sabiendo el protocolo.
+
+---
+
+## 10b. Las apps de chat (ChatGPT, Claude, Grok en la web)
+
+Las apps de chat no mandan una llave: se conectan con el **login estándar de MCP**
+(OAuth 2.1, especificación 2026-07-28). Para encenderlo, poné la dirección
+pública de COGO, con https:
+
+```
+COGO_PUBLIC_URL=https://tu-dominio
+COGO_MCP_TOKEN=TU-TOKEN      # o AUTH_MODE=federado: aprobar es de una persona
+```
+
+En la app, agregá un **conector personalizado (MCP)** con `https://tu-dominio/mcp`.
+La app te manda a COGO, que pregunta: *"¿Dejás que ChatGPT use COGO? Va a ver 5
+herramientas"*. Elegís el perfil y tocás **Permitir**. El permiso aparece en
+Conexiones MCP como "por login" y se revoca igual que cualquier token.
+
+Qué hace COGO, y qué no:
+
+- **Solo código de autorización con PKCE S256.** Nada de flujo implícito,
+  contraseñas ni clientes con secreto.
+- **Clientes por CIMD.** La app se identifica con una URL https que la describe,
+  y COGO solo la deja volver a las direcciones que figuran ahí. Para bajar ese
+  documento no toca direcciones internas, no sigue redirecciones y corta a los
+  64 KB y a los 5 segundos. El registro dinámico (RFC 7591) quedó obsoleto en
+  2026-07-28 y no se ofrece.
+- **La llave sirve solo para este COGO** (audiencia, RFC 8707), y la respuesta
+  dice quién la emitió (`iss`, RFC 9207).
+- **Las llaves duran poco.** La de acceso, una hora. La de renovación rota en
+  cada uso, así que la vieja deja de servir. Todo se guarda por hash.
+- **Aprueba una persona:** la llave raíz o una sesión, nunca la llave de un
+  agente. La pantalla de permiso no se puede embeber en otra página.
+
+Probando en tu máquina (`COGO_PUBLIC_URL=http://127.0.0.1:8080`), COGO acepta
+clientes de prueba locales. Con una dirección https, nunca.
 
 ---
 
