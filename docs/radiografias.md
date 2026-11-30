@@ -3,7 +3,7 @@
 > Este documento era la Parte VII del [manual](manual.md). Está aparte porque
 > Guard y Xray son **otra cosa** que la memoria: no leen ni escriben el vault,
 > miran el diálogo. Se pueden dejar afuera del servidor MCP con
-> `cogo serve -sin-radiografias` y el resto de COGO no se entera.
+> Vienen apagadas: `cogo serve -perfil todo` las enciende, y el resto de COGO no se entera.
 
 Hasta acá COGO responde *"¿cuánto vale lo que sé?"*. Guard y Xray responden otra
 pregunta, sobre el mismo turno de conversación: **"¿esto que me está diciendo el

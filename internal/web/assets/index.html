@@ -95,15 +95,17 @@
   <span class="tab-group">
     <span class="tab-glabel">Memoria</span>
     <span class="tab-row">
-      <button class="tab active" data-view="vault">Vault</button>
-      <button class="tab" data-view="fresh">Vigencia</button>
-      <button class="tab" data-view="agents">Agentes</button>
-      <button class="tab" data-view="graph">Grafo</button>
-      <button class="tab" data-view="lint">Revisión</button>
+      <button class="tab active" data-view="vault">Lo que sabemos</button>
+      <button class="tab" data-view="fresh">Por vencer</button>
+      <button class="tab" data-view="lint">Para revisar</button>
+      <button class="tab" data-view="graph">Conexiones</button>
+      <button class="tab" data-view="agents">Instrucciones</button>
     </span>
   </span>
-  <span class="tab-div" aria-hidden="true"></span>
-  <span class="tab-group radiografias">
+  <!-- Las radiografías vienen apagadas (`serve -perfil todo` las enciende):
+       el visor las esconde según /api/config. -->
+  <span class="tab-div hidden" aria-hidden="true"></span>
+  <span class="tab-group radiografias hidden">
     <span class="tab-glabel">Radiografías</span>
     <span class="tab-row">
       <button class="tab" data-view="guard">Guard</button>

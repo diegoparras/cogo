@@ -74,6 +74,9 @@ type Server struct {
 	umbralTactica func() float64
 	// anotarUso registra qué notas se consultaron (ver internal/uso).
 	anotarUso func(ids ...string)
+	// radiografias dice si Guard y Xray están encendidas. Apagadas, el visor
+	// esconde sus pestañas: no son memoria, y quien no las pidió no las ve.
+	radiografias bool
 
 	mu       sync.RWMutex
 	provider llm.Provider
@@ -862,8 +865,13 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"tokens":         u.Total, "token_calls": u.Calls,
 		"saved_tokens": sv.Total, "saved_packs": sv.Packs,
 		"artifact_backend": artifact.FromEnv(s.dir).Backend(),
+		"radiografias":     s.radiografias,
 	})
 }
+
+// UsarRadiografias enciende o apaga las pestañas de Guard y Veracidad en el
+// visor, con el mismo criterio que `serve -perfil` usa para el MCP.
+func (s *Server) UsarRadiografias(on bool) { s.radiografias = on }
 
 // handleNotes lista el vault como un ÍNDICE, no como un volcado: busca, filtra,
 // ordena y pagina del lado del servidor. Con un puñado de notas da igual, pero

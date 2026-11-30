@@ -18,7 +18,7 @@ import (
 // el hosteado, el hook consulta un vault que no es el que todos escriben.
 //
 // Es un cliente MCP común, por Streamable HTTP, con el Bearer que el servidor
-// ya entiende. No hay protocolo nuevo: la CLI usa los mismos 16 tools que
+// ya entiende. No hay protocolo nuevo: la CLI usa los mismos tools que
 // cualquier agente.
 
 // conBearer agrega el token a cada request. Es un RoundTripper y no un header

@@ -31,24 +31,52 @@ func nombresDeTools(t *testing.T, srv *mcp.Server) map[string]string {
 }
 
 // Las radiografías se quedan en el binario y se presentan como lo que son:
-// dos tools que no tocan el vault, y que `serve` puede dejar afuera.
-func TestSinRadiografiasElAgenteVe14Tools(t *testing.T) {
-	con := nombresDeTools(t, newMCPServer(t.TempDir()))
-	if len(con) != 16 || con["guard"] == "" || con["xray"] == "" {
-		t.Fatalf("por defecto son 16 tools con guard y xray: %d", len(con))
+// dos tools que no tocan el vault. Vienen apagadas: solo el perfil "todo" las
+// expone, y -sin-radiografias las apaga incluso ahí.
+func TestPerfilesDeTools(t *testing.T) {
+	todo := nombresDeTools(t, newMCPServerCon(t.TempDir(), opcionesMCP{Perfil: PerfilTodo}))
+	if len(todo) != 16 || todo["guard"] == "" || todo["xray"] == "" {
+		t.Fatalf("el perfil todo son 16 tools con guard y xray: %d", len(todo))
 	}
 	for _, n := range []string{"guard", "xray"} {
-		if !strings.HasPrefix(con[n], "This does not read or write the vault") {
-			t.Errorf("%s tiene que decir primero que no toca el vault: %q", n, con[n])
+		if !strings.HasPrefix(todo[n], "This does not read or write the vault") {
+			t.Errorf("%s tiene que decir primero que no toca el vault: %q", n, todo[n])
 		}
 	}
-	sin := nombresDeTools(t, newMCPServerCon(t.TempDir(), opcionesMCP{SinRadiografias: true}))
-	if len(sin) != 14 || sin["guard"] != "" || sin["xray"] != "" {
-		t.Fatalf("sin radiografías son 14, sin guard ni xray: %d", len(sin))
+
+	completo := nombresDeTools(t, newMCPServer(t.TempDir()))
+	if len(completo) != 14 || completo["guard"] != "" || completo["xray"] != "" {
+		t.Fatalf("por defecto (completo) son 14, sin guard ni xray: %d", len(completo))
 	}
-	for n := range con {
-		if n != "guard" && n != "xray" && sin[n] == "" {
-			t.Errorf("la bandera no puede sacar %q", n)
+	for n := range todo {
+		if n != "guard" && n != "xray" && completo[n] == "" {
+			t.Errorf("el perfil por defecto no puede sacar %q", n)
 		}
+	}
+
+	forzado := nombresDeTools(t, newMCPServerCon(t.TempDir(), opcionesMCP{Perfil: PerfilTodo, SinRadiografias: true}))
+	if len(forzado) != 14 || forzado["guard"] != "" {
+		t.Fatalf("-sin-radiografias las apaga aun con el perfil todo: %d", len(forzado))
+	}
+
+	simple := nombresDeTools(t, newMCPServerCon(t.TempDir(), opcionesMCP{Perfil: PerfilSimple}))
+	if len(simple) != 5 {
+		t.Fatalf("el perfil simple son las cinco puertas: %d", len(simple))
+	}
+	for _, n := range []string{"pack", "capture", "gap", "authorize", "recall"} {
+		if simple[n] == "" {
+			t.Errorf("al perfil simple le falta %q", n)
+		}
+	}
+}
+
+func TestPerfilDesconocidoSeRechaza(t *testing.T) {
+	for _, p := range []string{"", PerfilSimple, PerfilCompleto, PerfilTodo} {
+		if err := validarPerfil(p); err != nil {
+			t.Errorf("%q tiene que valer: %v", p, err)
+		}
+	}
+	if err := validarPerfil("full"); err == nil {
+		t.Error("un perfil desconocido no puede caer en silencio a otro")
 	}
 }

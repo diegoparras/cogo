@@ -77,8 +77,8 @@ That's COGO: **a memory with a confidence traffic light, for you and for your to
 They live in the same binary, but they are **not memory**: neither reads nor writes the vault.
 They look at the *conversation*. Guard asks *is this turn pushing me?*; Xray asks *can this
 answer hold up what it asserts?*. In the viewer they sit under their own **Radiografías**
-separator with their own accent, and `cogo serve -sin-radiografias` leaves them out entirely
-(your agent then gets 14 tools instead of 16). Full write-up: [docs/radiografias.md](docs/radiografias.md).
+separator with their own accent, and they come **off**: `cogo serve -perfil todo` turns them on
+(your agent goes from 14 tools to 16). Full write-up: [docs/radiografias.md](docs/radiografias.md).
 
 The other half of COGO. When you talk to an LLM you have no way to tell whether that very
 confident answer is real reasoning or **fluent nonsense** — or to notice when a conversation is
@@ -154,7 +154,14 @@ machine over stdio. `cogo mcpb` builds one from any binary.
 **In Codex and Cursor:** `cogo install -agent codex --hooks` or `cogo install -agent cursor --hooks`
 write their config and hooks (see the [manual](docs/manual.md)).
 
-### The 16 tools your agent gets
+### The tools your agent gets
+
+Three profiles, picked with `cogo serve -perfil`:
+
+- **`simple`**, five doors for chats: `pack` (look it up), `capture` (tell what you found),
+  `gap` (ask what nobody knows), `authorize` (ask permission), `recall` (catch up).
+- **`completo`**, the default: the 14 tools that touch the vault.
+- **`todo`**: the 14 plus the two x-rays, `guard` and `xray`.
 
 | tool | what it does |
 |---|---|

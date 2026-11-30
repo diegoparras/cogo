@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/diegoparras/cogo/internal/artifact"
@@ -53,18 +54,66 @@ type registrador struct {
 	radiografia bool // no lee ni escribe el vault; opcional en `serve`
 }
 
+// Los perfiles deciden qué tools ve el agente. Un chat no necesita dieciséis
+// herramientas: necesita consultar, contar lo que encontró, preguntar, pedir
+// permiso y ponerse al día. Un agente de código usa el resto. Y las
+// radiografías no son memoria: se encienden a propósito.
+const (
+	PerfilSimple   = "simple"   // las cinco puertas
+	PerfilCompleto = "completo" // todo lo que toca el vault (el valor por defecto)
+	PerfilTodo     = "todo"     // completo + guard y xray
+)
+
+// perfilSimple son las cinco puertas, en palabras de persona: consultar (pack),
+// contar (capture), preguntar (gap), pedir permiso (authorize) y ponerse al día
+// (recall).
+var perfilSimple = map[string]bool{"pack": true, "capture": true, "gap": true, "authorize": true, "recall": true}
+
 // opcionesMCP es lo que `serve` decide sobre qué se expone.
 type opcionesMCP struct {
-	SinRadiografias bool // no registrar guard ni xray
+	Perfil          string // simple | completo | todo; vacío = completo
+	SinRadiografias bool   // compatibilidad: deja afuera guard y xray aunque el perfil sea "todo"
 }
 
+// validarPerfil rechaza un perfil desconocido en vez de caer en silencio a otro.
+func validarPerfil(p string) error {
+	switch p {
+	case "", PerfilSimple, PerfilCompleto, PerfilTodo:
+		return nil
+	}
+	return fmt.Errorf("perfil desconocido %q: usá simple, completo o todo", p)
+}
+
+// incluye dice si el perfil expone ese tool.
+func (o opcionesMCP) incluye(r registrador) bool {
+	p := o.Perfil
+	if p == "" {
+		p = PerfilCompleto
+	}
+	if r.radiografia {
+		return p == PerfilTodo && !o.SinRadiografias
+	}
+	if p == PerfilSimple {
+		return perfilSimple[r.nombre]
+	}
+	return true
+}
+
+// radiografiasEncendidas dice si guard y xray están a la vista, para que el
+// visor muestre o esconda sus pestañas con el mismo criterio que el MCP.
+func (o opcionesMCP) radiografiasEncendidas() bool {
+	return o.Perfil == PerfilTodo && !o.SinRadiografias
+}
+
+// newMCPServer arma el servidor con el perfil por defecto: el mismo que expone
+// `serve` sin banderas, y el que lista el manifiesto del .mcpb.
 func newMCPServer(dir string) *mcp.Server { return newMCPServerCon(dir, opcionesMCP{}) }
 
 func newMCPServerCon(dir string, o opcionesMCP) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "cogo", Version: version}, nil)
 	d := nuevasDeps(dir)
 	for _, r := range registradores {
-		if o.SinRadiografias && r.radiografia {
+		if !o.incluye(r) {
 			continue
 		}
 		r.f(s, d)

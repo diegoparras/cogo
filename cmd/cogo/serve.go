@@ -31,8 +31,13 @@ func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	dir := vaultFlag(fs)
 	httpAddr := fs.String("http", "", "serve MCP over HTTP on this address (e.g. :8080); empty = stdio")
-	sinRadiografias := fs.Bool("sin-radiografias", false, "do not expose guard and xray (the two x-rays never touch the vault); the agent gets 14 tools")
+	perfil := fs.String("perfil", PerfilCompleto, "which tools the agent sees: simple (5: pack, capture, gap, authorize, recall), completo (14: everything that touches the vault), todo (16: completo + the guard and xray x-rays)")
+	sinRadiografias := fs.Bool("sin-radiografias", false, "kept for compatibility: guard and xray are off unless -perfil todo; this forces them off even then")
 	_ = fs.Parse(args)
+	if err := validarPerfil(*perfil); err != nil {
+		return err
+	}
+	opciones := opcionesMCP{Perfil: *perfil, SinRadiografias: *sinRadiografias}
 
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		return err
@@ -44,7 +49,7 @@ func cmdServe(args []string) error {
 	if err := instalarMotor(*dir); err != nil {
 		return err
 	}
-	srv := newMCPServerCon(*dir, opcionesMCP{SinRadiografias: *sinRadiografias})
+	srv := newMCPServerCon(*dir, opciones)
 
 	// stdio: the local default, launched per session by the LLM client.
 	if *httpAddr == "" {
@@ -76,6 +81,7 @@ func cmdServe(args []string) error {
 	mux.HandleFunc("/healthz", salud(*dir))
 	visor := web.New(*dir, today, store)
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
+	visor.UsarRadiografias(opciones.radiografiasEncendidas())
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
 	if j, err := journalDe(*dir); err == nil {

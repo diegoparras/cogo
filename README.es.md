@@ -77,8 +77,8 @@ Eso es COGO: **una memoria con semáforo de confianza, para vos y para tus herra
 Viven en el mismo binario, pero **no son memoria**: ninguna lee ni escribe el vault. Miran la
 *conversación*. Guard pregunta *¿este turno me está empujando?*; Xray pregunta *¿lo que afirma
 lo puede sostener?*. En el visor están bajo su propio separador **Radiografías**, con acento
-propio, y `cogo serve -sin-radiografias` las deja afuera del todo (tu agente ve 14 tools en vez
-de 16). El detalle está en [docs/radiografias.md](docs/radiografias.md).
+propio, y vienen **apagadas**: `cogo serve -perfil todo` las enciende (tu agente pasa de 14 tools
+a 16). El detalle está en [docs/radiografias.md](docs/radiografias.md).
 
 La otra mitad de COGO. Cuando chateás con un LLM no tenés forma de saber si esa respuesta tan
 segura es lógica de verdad o **humo**, ni de darte cuenta cuando la conversación te va llevando
@@ -136,7 +136,15 @@ cliente MCP — Claude Code, Codex, Copilot, OpenCode, Antigravity:
 
 Lo que Claude aprende hoy, mañana lo lee Cursor: **el mismo vault.**
 
-### Las 16 herramientas que gana tu agente
+### Las herramientas que gana tu agente
+
+Tres perfiles, que se eligen con `cogo serve -perfil`:
+
+- **`simple`**, cinco puertas para los chats: `pack` (consultar), `capture` (contar lo que
+  encontró), `gap` (preguntar lo que nadie sabe), `authorize` (pedir permiso) y `recall`
+  (ponerse al día).
+- **`completo`**, el de siempre: las 14 que tocan el vault.
+- **`todo`**: las 14 más las dos radiografías, `guard` y `xray`.
 
 | herramienta | qué hace |
 |---|---|

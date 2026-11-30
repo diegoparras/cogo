@@ -132,8 +132,14 @@ func TestManifestMCPBCumpleElEsquemaOficial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) != len(registradores) {
-		t.Fatalf("el manifiesto lista todas las tools: %d de %d", len(tools), len(registradores))
+	esperadas := 0
+	for _, r := range registradores {
+		if (opcionesMCP{}).incluye(r) {
+			esperadas++
+		}
+	}
+	if len(tools) != esperadas {
+		t.Fatalf("el manifiesto lista las tools del perfil por defecto: %d de %d", len(tools), esperadas)
 	}
 	casos := []struct{ goos, plataforma, binario string }{
 		{"linux", "linux", "server/cogo"},

@@ -797,6 +797,13 @@ async function loadConfig() {
   state.tokens = c.tokens || 0;
   state.savedTokens = c.saved_tokens || 0;
   updateTokenBadge();
+  // Guard y Veracidad solo se ven si el servidor las encendió (-perfil todo).
+  const radio = !!c.radiografias;
+  $$(".tab-group.radiografias, .tab-div").forEach(n => n.classList.toggle("hidden", !radio));
+  if (!radio && (state.view === "guard" || state.view === "xray")) {
+    state.view = "vault";
+    $$(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === "vault"));
+  }
   $("#aboutVersion").textContent = c.version;
   $("#aboutCount").textContent = c.count;
   $("#aboutStorage").textContent = c.artifact_backend === "r2" ? "Cloudflare R2 (por contenido)" : "disco (volumen del vault)";
@@ -929,7 +936,7 @@ async function renderVault(main) {
   const st = window.__vault || (window.__vault = { q: "", author: "", sort: "atencion", limit: 25, from: "", to: "" });
   st.offset = 0;
 
-  viewHead(main, "Suite Escriba · Memoria", "Vault", "Todo lo que sabés del proyecto, con un color de confianza que COGO computa solo: verde confiá, amarillo ojo, rojo no.");
+  viewHead(main, "Suite Escriba · Memoria", "Lo que sabemos", "Todo lo que sabés del proyecto, con un color de confianza que COGO computa solo: verde confiá, amarillo ojo, rojo no.");
 
   const aviso = el("div", "aviso-vault");
   aviso.id = "avisoVault";
@@ -1482,7 +1489,7 @@ function freshEmptyState(total) {
 async function renderFresh(main) {
   // El encabezado se dibuja ANTES de pedir los datos: si la consulta falla, la
   // pantalla explica dónde estás y qué pasó, en vez de quedar en blanco.
-  viewHead(main, "Suite Escriba · Memoria", "Vigencia", "Las cosas caducan: acá están las notas vencidas o por vencer en ≤30 días. Revalidá una que ya chequeaste.");
+  viewHead(main, "Suite Escriba · Memoria", "Por vencer", "Las cosas caducan: acá están las notas vencidas o por vencer en ≤30 días. Revalidá una que ya chequeaste.");
   let notes;
   try { notes = (await listaNotas("limit=all")).filter(matchesProject).filter(n => n.stale_at); }
   catch (e) { main.appendChild(el("div", "empty", "⚠ " + e.message)); return; }
@@ -1518,7 +1525,7 @@ async function renderFresh(main) {
 // (.cogo/agents/), con historial. Podés meterles la plantilla del protocolo COGO
 // y un "pack" de contexto coloreado del vault.
 async function renderAgents(main) {
-  viewHead(main, "Suite Escriba · Memoria", "Agentes",
+  viewHead(main, "Suite Escriba · Memoria", "Instrucciones",
     "Los archivos de instrucciones que tus agentes (Claude Code, Cursor, Copilot, Gemini…) leen al arrancar. Editálos, versionálos, y meteles la plantilla del protocolo o contexto coloreado del vault. Se guardan en tu vault.");
 
   const data = await api("/api/agent-docs");
@@ -1932,7 +1939,7 @@ async function renderGraph(main) {
   const edges = gEdges.filter(e => keep.has(e.from) && keep.has(e.to));
   if (!nodes.length) { main.appendChild(el("div", "empty", "Sin notas para este proyecto.")); return; }
 
-  viewHead(main, "Suite Escriba · Memoria", "Grafo", "Cómo se relacionan tus notas, pintadas por confianza. Mirálo en 2D o entrá a la constelación 3D.");
+  viewHead(main, "Suite Escriba · Memoria", "Conexiones", "Cómo se relacionan tus notas, pintadas por confianza. Mirálo en 2D o entrá a la constelación 3D.");
   graphModeBar(main);
   const view = el("div", "graph-view");
   const bar = el("div", "viewbar graph-bar");
@@ -3183,7 +3190,7 @@ function renderEditor(main) {
 
 // ---------- revisión (lint) + ajustes ----------
 async function renderLint(main) {
-  viewHead(main, "Suite Escriba · Memoria", "Revisión", "Enlaces rotos, notas vencidas y —si conectaste un modelo— contradicciones entre notas. Una contradicción pinta esa nota de rojo en todo el visor.");
+  viewHead(main, "Suite Escriba · Memoria", "Para revisar", "Enlaces rotos, notas vencidas y —si conectaste un modelo— contradicciones entre notas. Una contradicción pinta esa nota de rojo en todo el visor.");
 
   const bar = el("div", "viewbar");
   const btn = el("button", null, "Revisar ahora");

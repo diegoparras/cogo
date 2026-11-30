@@ -581,3 +581,109 @@ Además, los transcripts de código son enormes, y resumir menos es más barato.
 Pro/Max o Codex con ChatGPT pueden no admitir pasar por un intermediario
 propio. El gateway es para uso con clave de API. Para el resto alcanzan los
 hooks, que no necesitan gateway.
+
+---
+
+## COGO como hub de herramientas MCP (2026-11-30)
+
+**La idea del dueño:** las herramientas (GitHub, Gmail, Drive, bases de datos,
+n8n…) se conectan una sola vez a COGO, y COGO se las sirve a todos los modelos.
+COGO pasa a ser cliente MCP de las herramientas y servidor MCP de los modelos.
+
+**Factible:** sí. El go-sdk hace de cliente y de servidor, y el plan ya tenía
+el diseño del cortafuegos (`cogo proxy --upstream`, plan II.2).
+
+**El pulpo con dos tipos de brazos:** de un lado los que piensan (los modelos),
+del otro los que hacen (las herramientas). Toda acción de un modelo sobre una
+herramienta pasa por la cabeza.
+
+**Lo que gana:**
+- Las herramientas se configuran una vez y las usan todos los modelos.
+  Cambiar de modelo no cambia las herramientas.
+- El freno deja de ser voluntario para las acciones: cada llamada pasa por
+  `authorize`, también desde las apps de chat.
+- Llavero central: los modelos nunca ven los tokens de GitHub o Gmail.
+- Permisos por modelo: qué herramientas usa cada uno (p. ej., Grok sin Gmail).
+- Auditoría: quién llamó qué, con qué respaldo.
+- La cabeza aprende de los resultados de las herramientas.
+- Menos tokens: COGO ofrece solo las herramientas pertinentes, en vez de 100.
+- Guard encuentra su lugar: revisar lo que devuelven las herramientas por
+  inyección de instrucciones antes de pasárselo al modelo.
+
+**Riesgos:**
+- COGO se vuelve el blanco principal, porque tiene todas las llaves: secretos
+  cifrados, permisos por modelo y aprobación humana para lo irreversible.
+- Un salto más (latencia) y un punto único de falla.
+- La superficie del protocolo (OAuth de cada herramienta, elicitation, tasks)
+  es grande.
+- Ya existen gateways (agentgateway, MetaMCP, Docker MCP Gateway,
+  ContextForge): la diferencia de COGO es gobernar con evidencia, no
+  enrutar.
+- Las herramientas propias de cada app (el conector de Gmail de ChatGPT, por
+  ejemplo) no pasan por COGO.
+
+**Recomendación:** sí, pero como fase posterior y angosta. Empezar con 2 o 3
+herramientas (GitHub, el repo, n8n), freno en las escrituras, permisos por
+modelo y llavero. Nada de OAuth para 50 servicios de entrada.
+
+---
+
+## Qué gateway de MCP reutilizar (2026-11-30)
+
+**Elegido: agentgateway como acompañante, con COGO como el que decide.**
+Rust, Apache-2.0, Linux Foundation (AAIF), ~6,5k★, v1.7.0 (oct-2026),
+releases mensuales. Corre como un binario con un YAML, sin Kubernetes ni
+Docker. Junta muchos servidores MCP en una sola dirección, con login de
+entrada (JWT, API keys, OAuth de MCP), credenciales de salida y
+OpenTelemetry.
+
+**El enchufe:** `mcpGuardrails` con `kind: remote` llama a un servicio gRPC
+(ExtMCP, `ext_mcp.proto`). `CheckRequest` va antes de cada `tools/call`
+(permitir, rechazar o modificar) y `CheckResponse` va con el resultado (para la
+cabeza). Con `failClosed`, si COGO no contesta, no pasa nada. Además,
+`mcpAuthorization` con CEL filtra herramientas por cliente sin consultar a
+COGO.
+
+**A verificar antes de construir:** que el proto lleve la identidad del cliente
+y los argumentos, y cuál es el tiempo límite. No se pudo leer el proto desde
+esta sesión.
+
+**"Preguntarle al dueño":** agentgateway no lo trae. Lo hace COGO: rechaza con
+"pendiente de aprobación", la bandeja aprueba, y el reintento pasa.
+
+**Alternativas:**
+- ContextForge (IBM, Python): el contrato pre/post más claro, con usuario y
+  tenant, pero pide Python y una base de datos.
+- Docker MCP Gateway (Go, MIT): interceptores en beta, todas las herramientas
+  corren en Docker y el login de entrada es débil.
+- Modo de un solo binario: go-sdk con `AddReceivingMiddleware`, alineado con
+  SEP-2624 (interceptores de MCP, borrador). Obliga a resolver OAuth por cuenta
+  propia.
+
+**Ideas para tomar:** la cuarentena de servidores nuevos con aprobación humana
+(MCPProxy), espacios de nombres (MetaMCP), selección de herramientas y nombres
+por servidor (Agent Router), REST → MCP (Unla).
+
+**Descartados:** MetaMCP (posiblemente archivado), el de Microsoft y Kuadrant
+(piden Kubernetes), Lasso (chico, solo stdio), Unla y mcp-proxy (sin enchufe
+para decidir).
+
+---
+
+## Convertir cualquier API en herramienta MCP: entra en este proyecto (2026-11-30)
+
+Decisión del dueño: lo de Unla no queda para después, entra ahora.
+
+- **Con descripción OpenAPI:** agentgateway ya lo hace de fábrica. Cada
+  operación (`operationId`) es una herramienta, y el portero traduce el pedido
+  MCP a HTTP y la respuesta de vuelta. No hace falta otro componente.
+- **Sin descripción OpenAPI (lo que aporta Unla):** Unla describe cada
+  endpoint en YAML (URL, método, parámetros, mapeo de la respuesta, con
+  plantillas de Go) y lo carga desde una pantalla. En COGO+: una pantalla
+  "Convertir una API", donde una IA arma la descripción OpenAPI a partir de la
+  documentación que pegás, vos la revisás, y se la pasa al portero. Un solo
+  formato (OpenAPI) y un solo portero.
+- **Gobierno automático:** el método HTTP define la clase de acción por
+  defecto. GET es informativa; POST, PUT y PATCH son reversibles (o costosas,
+  según la API); DELETE es irreversible. Toda herramienta convertida entra en
+  cuarentena hasta que el dueño la aprueba.

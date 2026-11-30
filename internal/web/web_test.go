@@ -321,3 +321,19 @@ func TestNotesPorIds(t *testing.T) {
 		t.Errorf("ids con espacios -> %d, want 2", n)
 	}
 }
+
+// Guard y Veracidad vienen apagadas: el visor esconde sus pestañas hasta que
+// el servidor las encienda (`serve -perfil todo`).
+func TestConfigDiceSiLasRadiografiasEstanEncendidas(t *testing.T) {
+	s := testServer(t)
+	var cfg map[string]any
+	json.Unmarshal(call(s.handleConfig, "GET", "/api/config", nil).Body.Bytes(), &cfg)
+	if cfg["radiografias"] != false {
+		t.Fatalf("por defecto apagadas: %v", cfg["radiografias"])
+	}
+	s.UsarRadiografias(true)
+	json.Unmarshal(call(s.handleConfig, "GET", "/api/config", nil).Body.Bytes(), &cfg)
+	if cfg["radiografias"] != true {
+		t.Fatalf("encendidas, el visor las muestra: %v", cfg["radiografias"])
+	}
+}

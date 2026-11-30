@@ -1423,8 +1423,8 @@ censurar. Lo que importa saber desde acá:
   Ninguna nota cambia de color por lo que digan.
 - Son dos tools más (`guard`, `xray`) y dos pestañas del visor, bajo el
   separador **Radiografías**.
-- `cogo serve -sin-radiografias` no las registra: el agente ve 14 tools en vez
-  de 16, y el resto de COGO no se entera.
+- Vienen apagadas. `cogo serve -perfil todo` las registra (el agente pasa de 14
+  tools a 16) y muestra sus pestañas en el visor; el resto de COGO no se entera.
 
 ---
 ---

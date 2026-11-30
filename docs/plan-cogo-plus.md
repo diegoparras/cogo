@@ -80,3 +80,14 @@ para lo irreversible e historial de a quién creerle.
 A2A, el estándar y su especificación, varias empresas en un servidor,
 atestaciones in-toto, políticas Cedar. Están en `investigacion.md` para
 después.
+
+## Fase 5 · Las manos (agregada 2026-11-30)
+
+Las herramientas se conectan una vez y las usan todas las IAs, por un portero
+(agentgateway) que le pregunta a COGO+ antes de cada acción y le cuenta el
+resultado. Incluye **convertir cualquier API en herramienta**: con OpenAPI la
+convierte el portero; sin OpenAPI, una IA arma la descripción desde la
+documentación y el dueño la revisa. El método HTTP fija cuánta prueba pide
+cada acción, y toda herramienta nueva entra en cuarentena.
+*Listo cuando:* GitHub, n8n y una API propia convertida funcionan desde dos
+IAs distintas, con el freno en las escrituras.

@@ -37,7 +37,7 @@ func TestMCPServer(t *testing.T) {
 	defer cancel()
 
 	clientT, serverT := mcp.NewInMemoryTransports()
-	go func() { _ = newMCPServer(dir).Run(ctx, serverT) }()
+	go func() { _ = newMCPServerCon(dir, opcionesMCP{Perfil: PerfilTodo}).Run(ctx, serverT) }() // usa guard
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	cs, err := client.Connect(ctx, clientT, nil)
