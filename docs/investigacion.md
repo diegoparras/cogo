@@ -469,3 +469,27 @@ lo que el modelo decide contarle.
 simplificado. Campos: afirmación, tipo, quién, cuándo, de dónde salió (ancla al
 crudo, archivo:línea o test), estado, vence, depende de. Es la semilla del
 estándar.
+
+---
+
+## Idioma del formato COGO y estado del rediseño (2026-11-30)
+
+**Idioma.** La estructura en inglés: nombres de campo, valores fijos
+(`verified`, `asserted`, `disputed`, `unknown`…) y la especificación. Ya es así
+hoy: el frontmatter de `internal/core/note.go` usa `id`, `type`, `evidence`,
+`check`, `depends_on`, `confidence`. El *contenido* (el texto de cada
+afirmación) queda en el idioma original, con un campo `lang`. Traducirlo pierde
+fidelidad y rompe el ancla al crudo, que está en ese idioma. La pantalla para
+personas sigue en el idioma de la persona.
+
+**Opinión sobre el rumbo.** El concepto ya está claro y es simple: la puerta,
+la cabeza, el formato COGO, el pulpo. Riesgos:
+1. Llevamos mucho diseño y nada construido, y el alcance creció. Toca frenar
+   el diseño y probar la hipótesis central.
+2. La hipótesis más riesgosa es la cabeza: ¿un modelo chico saca tarjetas
+   útiles de conversaciones reales, barato, y otra IA trabaja mejor con ellas?
+   Se prueba en una semana, sin producto: conversaciones reales del dueño →
+   tarjetas → comparar una tarea con y sin tarjetas.
+3. Hueco del caso personal: el dueño usa mucho las apps de chat, y la cabeza
+   ahí casi no ve nada (puerta 1). Opciones: la skill pide `contar` al final de
+   cada charla, o una extensión de navegador que mande la conversación a COGO.
