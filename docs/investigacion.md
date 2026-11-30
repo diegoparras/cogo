@@ -327,3 +327,65 @@ herramientas, visor como bandeja. Guard y Xray pasan a producto aparte
 
 **Preguntas abiertas para el dueño:** ¿primer usuario (él mismo, un equipo
 dev, una empresa regulada)? ¿chat o código primero? ¿Guard/Xray aparte?
+
+---
+
+## Vuelta de tuerca: COGO como la puerta de todas las IAs (2026-11-30)
+
+Lo que planteó el dueño: COGO en un servidor; todas las plataformas le hablan y
+tiene que responder rápido; resolver el gasto de tokens con un juez chico en
+el servidor (como Jev); guardar todo (prompts de sistema, archivos); que cambiar
+de Claude a ChatGPT sea transparente; y algo de "consenso entre LLMs".
+
+### Lo grande
+
+**Tu contexto es tuyo.** Hoy la memoria te ata al proveedor. Con COGO, tu
+contexto, tus reglas y tu historial viven en tu servidor, y los modelos pasan a
+ser proveedores intercambiables. Es como IMAP para el correo: el correo vive en
+el servidor y lo lee cualquier cliente.
+
+### Evaluación
+
+- *Servidor*: ya existe (HTTP + token). Para las apps falta URL pública + OAuth.
+- *Rápido*: **pensar al escribir, no al leer.** Lo caro (color, resúmenes,
+  embeddings, juez) se calcula cuando entra el conocimiento. Leer es una
+  búsqueda en Go: milisegundos. Ningún LLM en el camino de lectura.
+- *Tokens*: Jev ya está integrado (`internal/jev`), y un modelo local por
+  Ollama también (`internal/llm`, OpenAI-compatible). Pero el ahorro grande
+  está en otro lado: no re-investigar, mandar por confianza y presupuesto (el
+  pack ya lo hace; `internal/savings` lo cuenta) y ordenar el contexto para el
+  *prompt caching* de los proveedores (lo estable primero).
+- *Guardar todo*: guardar archivos es commodity (Drive, Projects) y arriesga
+  convertir COGO en un RAG. Separar *el depósito* (archivos y prompts por hash;
+  ya existe `stash`) de *lo que se sabe* (con color). Lo especial es lo segundo.
+- *Portabilidad*: es el corazón. Ver lo que falta.
+- *Consenso*: existe (LLM Council de Karpathy: responden por separado, se
+  evalúan anónimamente, un "presidente" sintetiza). Que coincidan vale poco
+  (fallan juntos, prefieren lo largo); que discrepen vale mucho. Y cuesta N
+  veces los tokens: choca con el punto de tokens.
+
+### Lo que faltaba
+
+1. **Quién llama a quién.** Por MCP, el modelo *decide* si consulta a COGO:
+   puede saltearlo. La otra puerta es el **gateway**: un endpoint compatible
+   con OpenAI/Anthropic por el que pasan todas las llamadas por API. Ahí COGO
+   siempre inyecta el contexto, controla tokens, registra y puede pedir
+   consenso. Las apps web no se pueden enrutar: van por MCP + skill. LiteLLM,
+   OpenRouter y Portkey enrutan pero no saben nada; COGO sería el gateway que
+   sabe. La traducción entre APIs no se escribe de cero.
+2. **Portabilidad sin control es fuga.** Cambiar a ChatGPT = mandarle tu
+   contexto a OpenAI. Hacen falta reglas por destino (Ollama local: todo; nube:
+   sin secretos ni datos de clientes). El escáner de secretos ya existe.
+3. **Una sola regla para todo.** Las 4 clases de acción deciden cuánta
+   evidencia, cuánto cómputo y cuánto dato: informativa → un modelo barato y un
+   pack chico; irreversible → consenso + test + humano. *Cuánto se arriesga
+   decide cuánto se gasta.*
+4. **El juez aprende a quién creerle.** Si todo pasa por COGO, queda registrado
+   qué afirmó cada modelo y si después se probó. Eso es un historial por
+   modelo y por tema, *de tu proyecto* (ya existe la base: `calibracion.*`).
+   Con el tiempo COGO elige el modelo por su historial, no por benchmarks
+   públicos.
+
+**En una frase:** COGO es la puerta por la que pasan todas tus IAs: les da lo
+que necesitan saber y nada más, frena lo peligroso, registra quién dijo qué, y
+con el tiempo aprende a cuál creerle para cada cosa.
