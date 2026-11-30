@@ -687,3 +687,31 @@ Decisión del dueño: lo de Unla no queda para después, entra ahora.
   defecto. GET es informativa; POST, PUT y PATCH son reversibles (o costosas,
   según la API); DELETE es irreversible. Toda herramienta convertida entra en
   cuarentena hasta que el dueño la aprueba.
+
+---
+
+## El login para las apps de chat: cuál es la mejor opción (2026-11-30)
+
+Sin contar el esfuerzo, la mejor es **B: el login estándar de MCP (OAuth 2.1)
+dentro de COGO, con pantalla de consentimiento propia.**
+
+- Enchufar y usar sin un proveedor de identidad externo, y sigue siendo un
+  solo programa.
+- El gobierno queda en el momento justo: cuando ChatGPT pide conectarse, la
+  persona ve "¿Dejás que ChatGPT use COGO? Va a ver 5 herramientas" y elige el
+  perfil. Lo que resulta es un token más de "Conexiones MCP": con su perfil,
+  revocable y en las actas.
+- Lockatus o cualquier SSO sigue sirviendo para identificar a la persona en esa
+  pantalla.
+- No excluye a A: agentgateway, en la Fase 5, puede confiar en los tokens que
+  emite COGO.
+
+**Cómo hacerlo seguro:** un subconjunto mínimo de OAuth 2.1 (código de
+autorización + PKCE S256 y nada más), registro de clientes por CIMD y DCR,
+tokens de acceso cortos y guardados por hash, refresh con rotación,
+consentimiento solo con sesión de persona o raíz. El lado del servidor de
+recursos y los metadatos (RFC 9728, RFC 8414) salen del go-sdk (`auth`,
+`oauthex`). Antes de producción: pruebas contra clientes reales y una revisión
+de seguridad externa.
+
+**C (dirección secreta):** no, para algo que guarda todo.
