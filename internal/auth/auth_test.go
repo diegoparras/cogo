@@ -136,3 +136,25 @@ func TestIssuedTokenVerifier(t *testing.T) {
 		t.Error("unknown token must not authorize")
 	}
 }
+
+// El gate estampa el perfil de tools del token emitido; la raíz no tiene uno.
+func TestGateEstampaElPerfilDelToken(t *testing.T) {
+	a := &Auth{enabled: true, token: "root"}
+	a.SetVerifierConPerfil(func(secret string) (string, bool, string, bool) {
+		if secret == "chat" {
+			return "ChatGPT", false, "simple", true
+		}
+		return "", false, "", false
+	})
+	var visto string
+	h := a.Gate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { visto = Perfil(r) }))
+	for _, c := range []struct{ secreto, quiero string }{{"chat", "simple"}, {"root", ""}} {
+		visto = "sin pasar"
+		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		req.Header.Set("Authorization", "Bearer "+c.secreto)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if visto != c.quiero {
+			t.Errorf("%s: perfil %q, quería %q", c.secreto, visto, c.quiero)
+		}
+	}
+}

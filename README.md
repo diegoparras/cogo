@@ -163,6 +163,10 @@ Three profiles, picked with `cogo serve -perfil`:
 - **`completo`**, the default: the 14 tools that touch the vault.
 - **`todo`**: the 14 plus the two x-rays, `guard` and `xray`.
 
+And **each token can carry its own profile** (viewer → ⋮ → MCP connections): the ChatGPT
+token sees the five doors and the Claude Code token sees all 14, both talking to the same
+COGO. A tool outside the profile can be neither listed nor called.
+
 | tool | what it does |
 |---|---|
 | `pack` | colored context on a topic **before acting** — red is quarantined as do-not-rely |

@@ -146,6 +146,10 @@ Tres perfiles, que se eligen con `cogo serve -perfil`:
 - **`completo`**, el de siempre: las 14 que tocan el vault.
 - **`todo`**: las 14 más las dos radiografías, `guard` y `xray`.
 
+Y **cada token puede tener su propio perfil** (visor → ⋮ → Conexiones MCP): el de ChatGPT
+ve las cinco puertas y el de Claude Code ve las 14, aunque los dos hablen con el mismo COGO.
+Una herramienta que no está en el perfil no se puede ni listar ni llamar.
+
 | herramienta | qué hace |
 |---|---|
 | `pack` | contexto coloreado sobre un tema **antes de actuar** — lo rojo va en cuarentena |

@@ -49,7 +49,8 @@ func cmdServe(args []string) error {
 	if err := instalarMotor(*dir); err != nil {
 		return err
 	}
-	srv := newMCPServerCon(*dir, opciones)
+	d := nuevasDeps(*dir)
+	srv := newMCPServerDeps(d, opciones)
 
 	// stdio: the local default, launched per session by the LLM client.
 	if *httpAddr == "" {
@@ -58,7 +59,7 @@ func cmdServe(args []string) error {
 
 	// HTTP: the long-running container service. Remote clients reach it behind a
 	// proxy with OIDC (Lockatus); locally it is loopback.
-	handler := handlerMCP(srv)
+	handler := handlerMCPPorPerfil(servidoresPorPerfil(d, opciones, srv))
 	authn, err := auth.FromEnv(context.Background())
 	if err != nil {
 		return err
@@ -67,9 +68,9 @@ func cmdServe(args []string) error {
 	// revocable, with optional expiry and read-only scope. Adds an authorization
 	// path to the gate; the root COGO_MCP_TOKEN / OIDC still bootstraps it.
 	store := tokens.Open(*dir)
-	authn.SetVerifier(func(secret string) (string, bool, bool) {
+	authn.SetVerifierConPerfil(func(secret string) (string, bool, string, bool) {
 		t, ok := store.Verify(secret, today().String())
-		return t.Label, t.ReadOnly, ok
+		return t.Label, t.ReadOnly, t.Profile, ok
 	})
 
 	// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
@@ -114,8 +115,15 @@ func cmdServe(args []string) error {
 // con una sesión que ya no existe, y cada llamada del hook es un solo pedido.
 // Los clientes de la spec anterior siguen entrando con su initialize.
 func handlerMCP(srv *mcp.Server) http.Handler {
+	return handlerMCPPorPerfil(func(string) *mcp.Server { return srv })
+}
+
+// handlerMCPPorPerfil elige, en cada pedido, el servidor del perfil del token
+// que lo autorizó: un chat ve sus cinco puertas y un agente de código, el resto,
+// aunque los dos hablen con el mismo COGO.
+func handlerMCPPorPerfil(servidor func(perfil string) *mcp.Server) http.Handler {
 	return mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return srv },
+		func(r *http.Request) *mcp.Server { return servidor(auth.Perfil(r)) },
 		&mcp.StreamableHTTPOptions{Stateless: true},
 	)
 }

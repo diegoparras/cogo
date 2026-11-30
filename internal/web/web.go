@@ -794,13 +794,18 @@ func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
 			Label       string `json:"label"`
 			ExpiresDays int    `json:"expires_days"`
 			ReadOnly    bool   `json:"readonly"`
+			Profile     string `json:"profile"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
+		if !perfilValido(in.Profile) {
+			writeJSON(w, map[string]any{"ok": false, "error": "perfil desconocido: usá simple, completo o todo (o vacío para el del servidor)"})
+			return
+		}
 		expires := ""
 		if in.ExpiresDays > 0 {
 			expires = s.today().AddDays(in.ExpiresDays).String()
 		}
-		secret, t, err := s.tokens.Create(in.Label, expires, in.ReadOnly, s.today().String())
+		secret, t, err := s.tokens.CreateConPerfil(in.Label, expires, in.ReadOnly, in.Profile, s.today().String())
 		if err != nil {
 			writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -867,6 +872,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"artifact_backend": artifact.FromEnv(s.dir).Backend(),
 		"radiografias":     s.radiografias,
 	})
+}
+
+// perfilValido acepta los perfiles de tools que entiende `serve`; vacío es
+// "el del servidor". Un valor desconocido se rechaza en vez de guardarse.
+func perfilValido(p string) bool {
+	switch p {
+	case "", "simple", "completo", "todo":
+		return true
+	}
+	return false
 }
 
 // UsarRadiografias enciende o apaga las pestañas de Guard y Veracidad en el

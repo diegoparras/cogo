@@ -69,3 +69,17 @@ func TestExpiryAndReadOnly(t *testing.T) {
 		t.Error("expired token must not verify")
 	}
 }
+
+func TestElTokenGuardaSuPerfil(t *testing.T) {
+	s := Open(t.TempDir())
+	sec, tok, err := s.CreateConPerfil("ChatGPT", "", false, "simple", "2026-11-30")
+	if err != nil || tok.Profile != "simple" {
+		t.Fatalf("perfil al crear: %v %q", err, tok.Profile)
+	}
+	if got, ok := s.Verify(sec, "2026-11-30"); !ok || got.Profile != "simple" {
+		t.Fatalf("Verify devuelve el perfil: %v %q", ok, got.Profile)
+	}
+	if l := s.List(); len(l) != 1 || l[0].Profile != "simple" {
+		t.Fatalf("List muestra el perfil: %+v", l)
+	}
+}

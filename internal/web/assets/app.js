@@ -2154,6 +2154,7 @@ function tokenRow(t, refresh) {
   const head = el("div", "tk-name");
   head.appendChild(el("span", "tk-label", t.label));
   if (t.readonly) head.appendChild(el("span", "tk-ro", "solo lectura"));
+  if (t.profile) head.appendChild(el("span", "tk-ro", { simple: "chat · 5 herramientas", completo: "código · 14 herramientas", todo: "todo · 16 herramientas" }[t.profile] || t.profile));
   info.appendChild(head);
   const parts = ["creado " + t.created, t.last_used ? "usado " + t.last_used : "sin usar"];
   if (t.expires) parts.push("vence " + t.expires);
@@ -2182,7 +2183,7 @@ async function openTokens() {
   x.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   card.appendChild(x);
   card.appendChild(el("h2", "modal-tit", "Conexiones MCP"));
-  card.appendChild(el("p", "tk-intro", "Tokens que le das a cada app o agente para conectarse por MCP (Claude Code, Cursor…). Cada uno se revoca solo, sin tocar los demás. El secreto se muestra una sola vez."));
+  card.appendChild(el("p", "tk-intro", "Tokens que le das a cada app o agente para conectarse por MCP (Claude Code, ChatGPT, Cursor…). Cada uno se revoca solo, sin tocar los demás, y ve solo las herramientas de su perfil. El secreto se muestra una sola vez."));
 
   const list = el("div", "tk-list");
   card.appendChild(list);
@@ -2200,11 +2201,14 @@ async function openTokens() {
   const lbl = el("input"); lbl.placeholder = "etiqueta — ej: Claude Code (laptop)";
   const frow = el("div", "tk-form-row");
   const exp = select([["0", "no vence"], ["30", "vence en 30 días"], ["90", "vence en 90 días"], ["365", "vence en 1 año"]], "0", () => {});
+  // Qué ve esta conexión: un chat necesita cinco puertas; un agente de código, el resto.
+  const prof = select([["", "lo que el servidor tenga"], ["simple", "para un chat (5 herramientas)"], ["completo", "para código (14)"], ["todo", "todo, con radiografías (16)"]], "", () => {});
+  prof.title = "Qué herramientas ve la app que use este token";
   const roWrap = el("label", "tk-check");
   const roCb = el("input"); roCb.type = "checkbox";
   roWrap.appendChild(roCb); roWrap.appendChild(el("span", null, "solo lectura"));
   const create = el("button", "mini", "Emitir token");
-  frow.appendChild(exp); frow.appendChild(roWrap); frow.appendChild(create);
+  frow.appendChild(exp); frow.appendChild(prof); frow.appendChild(roWrap); frow.appendChild(create);
   const reveal = el("div", "tk-reveal hidden");
   form.appendChild(lbl); form.appendChild(frow); form.appendChild(reveal);
   card.appendChild(form);
@@ -2213,7 +2217,7 @@ async function openTokens() {
     const label = lbl.value.trim();
     if (!label) { lbl.focus(); return; }
     create.disabled = true;
-    const r = await api("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label, expires_days: parseInt(exp.value, 10) || 0, readonly: roCb.checked }) }).catch(() => null);
+    const r = await api("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label, expires_days: parseInt(exp.value, 10) || 0, readonly: roCb.checked, profile: prof.value }) }).catch(() => null);
     create.disabled = false;
     if (!r || !r.ok) { reveal.className = "tk-reveal bad"; reveal.textContent = "No se pudo emitir (" + ((r && r.error) || "error") + ")."; return; }
     reveal.className = "tk-reveal";

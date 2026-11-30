@@ -44,7 +44,7 @@ type Auth struct {
 	// verify, if set, checks a presented Bearer secret against the issued-token
 	// store; returns the token's label, whether it is read-only, and whether it
 	// matched. Wired by the server so this package stays free of the store's I/O.
-	verify func(secret string) (label string, readOnly bool, ok bool)
+	verify func(secret string) (label string, readOnly bool, perfil string, ok bool)
 
 	mu    sync.Mutex
 	flows map[string]flow // login state -> PKCE verifier + nonce
@@ -54,7 +54,15 @@ type Auth struct {
 // internal/tokens). Issued tokens are an ADDITIONAL authorization path — they do
 // not turn auth on by themselves; the root COGO_MCP_TOKEN or OIDC is the
 // bootstrap credential that enables the gate and lets you manage the store.
-func (a *Auth) SetVerifier(f func(secret string) (string, bool, bool)) { a.verify = f }
+func (a *Auth) SetVerifier(f func(secret string) (string, bool, bool)) {
+	a.verify = func(s string) (string, bool, string, bool) { l, ro, ok := f(s); return l, ro, "", ok }
+}
+
+// SetVerifierConPerfil es SetVerifier para un almacén que además guarda el
+// perfil de cada token: qué tools ve esa conexión ("" = el del servidor).
+func (a *Auth) SetVerifierConPerfil(f func(secret string) (label string, readOnly bool, perfil string, ok bool)) {
+	a.verify = f
+}
 
 // ctxKey carries per-request auth facts (scope, caller) to downstream middleware.
 type ctxKey int
@@ -62,7 +70,15 @@ type ctxKey int
 const (
 	readOnlyKey ctxKey = iota
 	callerKey
+	perfilKey
 )
+
+// Perfil es el perfil de tools del token que autorizó el pedido ("" si el
+// token no fija uno, si la credencial es la raíz o una sesión, o sin auth).
+func Perfil(r *http.Request) string {
+	v, _ := r.Context().Value(perfilKey).(string)
+	return v
+}
 
 // ReadOnlyGranted reports whether the request was authorized by a read-only
 // token (so write endpoints/tools must be refused).
@@ -205,13 +221,14 @@ func (a *Auth) RegisterRoutes(mux *http.ServeMux) {
 func (a *Auth) Gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.enabled && protected(r.URL.Path) {
-			caller, readOnly, ok := a.authorize(r)
+			caller, readOnly, perfil, ok := a.grant(r)
 			if !ok {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			ctx := context.WithValue(r.Context(), readOnlyKey, readOnly)
 			ctx = context.WithValue(ctx, callerKey, caller)
+			ctx = context.WithValue(ctx, perfilKey, perfil)
 			r = r.WithContext(ctx)
 		}
 		next.ServeHTTP(w, r)
@@ -222,24 +239,30 @@ func (a *Auth) Gate(next http.Handler) http.Handler {
 // env token (full scope), or a matching issued token from the store (its own
 // scope). Returns who the caller is, whether the grant is read-only, and ok.
 func (a *Auth) authorize(r *http.Request) (caller string, readOnly bool, ok bool) {
+	caller, readOnly, _, ok = a.grant(r)
+	return caller, readOnly, ok
+}
+
+// grant es authorize más el perfil de tools del token emitido.
+func (a *Auth) grant(r *http.Request) (caller string, readOnly bool, perfil string, ok bool) {
 	if a.federated {
 		if s := a.session(r); s != nil {
-			return "user:" + s.Email, false, true
+			return "user:" + s.Email, false, "", true
 		}
 	}
 	bearer := a.bearer(r)
 	if bearer == "" {
-		return "", false, false
+		return "", false, "", false
 	}
 	if a.token != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(a.token)) == 1 {
-		return "root", false, true
+		return "root", false, "", true
 	}
 	if a.verify != nil {
-		if label, ro, matched := a.verify(bearer); matched {
-			return "token:" + label, ro, true
+		if label, ro, p, matched := a.verify(bearer); matched {
+			return "token:" + label, ro, p, true
 		}
 	}
-	return "", false, false
+	return "", false, "", false
 }
 
 // authorized is the boolean form (used by /auth/me).

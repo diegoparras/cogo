@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/diegoparras/cogo/internal/artifact"
@@ -110,8 +111,13 @@ func (o opcionesMCP) radiografiasEncendidas() bool {
 func newMCPServer(dir string) *mcp.Server { return newMCPServerCon(dir, opcionesMCP{}) }
 
 func newMCPServerCon(dir string, o opcionesMCP) *mcp.Server {
+	return newMCPServerDeps(nuevasDeps(dir), o)
+}
+
+// newMCPServerDeps arma un servidor sobre dependencias ya creadas, para que los
+// servidores de cada perfil compartan el mismo caché, escáner y almacén.
+func newMCPServerDeps(d *deps, o opcionesMCP) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "cogo", Version: version}, nil)
-	d := nuevasDeps(dir)
 	for _, r := range registradores {
 		if !o.incluye(r) {
 			continue
@@ -169,4 +175,32 @@ func nuevasDeps(dir string) *deps {
 
 	return &deps{dir: dir, scrubber: scrubber, store: store, cache: cache,
 		loadVault: loadVault, contradictions: contradictions}
+}
+
+// servidoresPorPerfil devuelve el servidor que corresponde a cada perfil de
+// token. Un token sin perfil (o la raíz, o una sesión) usa el del servidor. Los
+// demás se arman la primera vez que se piden y comparten las dependencias: un
+// solo vault, un solo caché. Como cada servidor solo registra los tools de su
+// perfil, un tool ajeno no se puede ni listar ni llamar: el límite es por
+// construcción, no un filtro que alguien se pueda olvidar.
+func servidoresPorPerfil(d *deps, base opcionesMCP, porDefecto *mcp.Server) func(perfil string) *mcp.Server {
+	var mu sync.Mutex
+	hechos := map[string]*mcp.Server{}
+	defecto := base.Perfil
+	if defecto == "" {
+		defecto = PerfilCompleto
+	}
+	return func(perfil string) *mcp.Server {
+		if perfil == "" || perfil == defecto || validarPerfil(perfil) != nil {
+			return porDefecto
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if s, ok := hechos[perfil]; ok {
+			return s
+		}
+		s := newMCPServerDeps(d, opcionesMCP{Perfil: perfil, SinRadiografias: base.SinRadiografias})
+		hechos[perfil] = s
+		return s
+	}
 }

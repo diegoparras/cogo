@@ -337,3 +337,16 @@ func TestConfigDiceSiLasRadiografiasEstanEncendidas(t *testing.T) {
 		t.Fatalf("encendidas, el visor las muestra: %v", cfg["radiografias"])
 	}
 }
+
+func TestEmitirTokenConPerfil(t *testing.T) {
+	s := testServer(t)
+	var out map[string]any
+	json.Unmarshal(call(s.handleTokens, "POST", "/api/tokens", map[string]any{"label": "ChatGPT", "profile": "simple"}).Body.Bytes(), &out)
+	if out["ok"] != true || out["item"].(map[string]any)["profile"] != "simple" {
+		t.Fatalf("el token se emite con su perfil: %v", out)
+	}
+	json.Unmarshal(call(s.handleTokens, "POST", "/api/tokens", map[string]any{"label": "x", "profile": "full"}).Body.Bytes(), &out)
+	if out["ok"] != false {
+		t.Fatalf("un perfil desconocido se rechaza: %v", out)
+	}
+}

@@ -31,6 +31,10 @@ type Token struct {
 	LastUsed string `json:"last_used,omitempty"`
 	Expires  string `json:"expires,omitempty"`  // "" = never
 	ReadOnly bool   `json:"readonly,omitempty"` // only pack/search/open
+	// Profile es qué tools ve esta conexión: simple, completo o todo. Vacío =
+	// el perfil del servidor. El almacén lo guarda; quién lo valida es quien
+	// lo emite (el visor o la CLI), que conoce los perfiles.
+	Profile string `json:"profile,omitempty"`
 }
 
 // Store is the in-memory + on-disk set of tokens. One instance per COGO process,
@@ -86,12 +90,17 @@ func (s *Store) List() []Token {
 // returns the plaintext secret ONCE (the caller shows it and then forgets it).
 // expires is an absolute YYYY-MM-DD ("" = never); today stamps Created.
 func (s *Store) Create(label, expires string, readOnly bool, today string) (secret string, t Token, err error) {
+	return s.CreateConPerfil(label, expires, readOnly, "", today)
+}
+
+// CreateConPerfil es Create fijando el perfil de tools del token.
+func (s *Store) CreateConPerfil(label, expires string, readOnly bool, profile, today string) (secret string, t Token, err error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return "", Token{}, errors.New("la etiqueta no puede estar vacía")
 	}
 	secret = newSecret()
-	t = Token{ID: newID(), Label: label, Hash: hashSecret(secret), Created: today, Expires: expires, ReadOnly: readOnly}
+	t = Token{ID: newID(), Label: label, Hash: hashSecret(secret), Created: today, Expires: expires, ReadOnly: readOnly, Profile: profile}
 	s.mu.Lock()
 	s.toks = append(s.toks, t)
 	err = s.saveLocked()
