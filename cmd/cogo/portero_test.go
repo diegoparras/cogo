@@ -72,3 +72,33 @@ func TestElPorteroExigeAuthYSecreto(t *testing.T) {
 		t.Fatal("un secreto corto no sirve")
 	}
 }
+
+// Para Docker: todo lo que agentgateway lee va a una carpeta compartida, con
+// las rutas de esa carpeta y la dirección con la que llega a COGO.
+func TestExportarElPortero(t *testing.T) {
+	dir := t.TempDir()
+	salida := t.TempDir() + "/portero"
+	cat := portero.Abrir(dir)
+	if err := cat.PonerServicio(portero.Servicio{Nombre: "github", Tipo: portero.TipoMCP, Direccion: "https://api.githubcopilot.com/mcp/"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COGO_PORTERO_SECRET", "")
+	t.Setenv("COGO_PORTERO_ADDR", "0.0.0.0:9100")
+	t.Setenv("COGO_PORTERO_HOST", "cogo:9100")
+	if err := cmdPortero([]string{"config", "-vault", dir, "-salida", salida}); err != nil {
+		t.Fatal(err)
+	}
+	y, err := os.ReadFile(salida + "/agentgateway.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(y), "host: cogo:9100") || !strings.Contains(string(y), salida+"/portero.secret") {
+		t.Fatalf("la configuración usa la dirección y las rutas que ve agentgateway:\n%s", y)
+	}
+	secreto, _ := os.ReadFile(salida + "/portero.secret")
+	original, _ := os.ReadFile(ArchivoSecretoDelPortero(dir))
+	info, _ := os.Stat(salida + "/portero.secret")
+	if string(secreto) != string(original) || info.Mode().Perm() != 0o600 {
+		t.Fatal("el mismo secreto, solo para su dueño")
+	}
+}

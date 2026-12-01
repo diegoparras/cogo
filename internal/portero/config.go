@@ -28,8 +28,11 @@ import (
 type OpcionesConfig struct {
 	Puerto         int    // donde escucha agentgateway (3000)
 	DireccionCOGO  string // donde escucha el portero de COGO (127.0.0.1:9100)
-	ArchivoSecreto string // ruta al secreto compartido
+	ArchivoSecreto string // ruta al secreto compartido, como la ve agentgateway
 	Vault          string // para las rutas de las APIs convertidas
+	// DirAPIs, si está, es donde agentgateway ve las APIs convertidas (cuando
+	// se exportan a una carpeta compartida). Vacío: las del vault.
+	DirAPIs string
 }
 
 type nodo = map[string]any
@@ -50,7 +53,7 @@ func Config(c *Catalogo, o OpcionesConfig, getenv func(string) string) ([]byte, 
 			t["mcp"] = nodo{"host": s.Direccion}
 		case TipoOpenAPI:
 			t["openapi"] = nodo{
-				"schema": nodo{"file": filepath.Join(DirAPIs(o.Vault), filepath.Base(s.Esquema))},
+				"schema": nodo{"file": filepath.Join(dirAPIsDe(o), filepath.Base(s.Esquema))},
 				"host":   s.Direccion,
 			}
 		default:
@@ -89,6 +92,13 @@ func Config(c *Catalogo, o OpcionesConfig, getenv func(string) string) ([]byte, 
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+func dirAPIsDe(o OpcionesConfig) string {
+	if o.DirAPIs != "" {
+		return o.DirAPIs
+	}
+	return DirAPIs(o.Vault)
 }
 
 // ValidarOpenAPI revisa una descripción antes de guardarla: JSON, versión 3,

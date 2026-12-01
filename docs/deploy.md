@@ -224,6 +224,7 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | `COGO_GW_ANTHROPIC_KEY` · `_OPENAI_KEY` · `_XAI_KEY` · `_OPENROUTER_KEY` | — | llaves de proveedor: encienden la **puerta de los modelos** (ver §10c). Viven solo en el servidor. `COGO_GW_<NOMBRE>_URL` cambia la dirección. |
 | `COGO_GW_OLLAMA_URL` | — | Ollama por la puerta (no pide llave), p. ej. `http://ollama:11434`. |
 | `COGO_PORTERO_ADDR` | — | dirección gRPC donde agentgateway le pregunta a COGO antes de cada herramienta (p. ej. `127.0.0.1:9100`). Prende el **portero de herramientas** (ver §10e). Necesita auth. |
+| `COGO_PORTERO_HOST` | `COGO_PORTERO_ADDR` | cómo llega agentgateway a COGO, si no es la misma dirección donde escucha (en Docker: `cogo:9100`). |
 | `COGO_PORTERO_SECRET` | generado | secreto compartido con agentgateway (24+ caracteres). Si no está, COGO genera uno en `.cogo/portero.secret`. |
 | `COGO_PORTERO_<SERVICIO>_KEY` | — | la llave de cada herramienta (p. ej. `COGO_PORTERO_GITHUB_KEY`). COGO la pone solo en los pedidos que deja pasar. |
 | `COGO_PUBLIC_URL` | — | dirección pública con https (`https://tu-dominio`). Prende el **login estándar de MCP** para las apps de chat (ver §10b). Necesita `COGO_MCP_TOKEN` o `AUTH_MODE=federado`. |
@@ -545,6 +546,40 @@ cada llamada el portero le pregunta a COGO; COGO contesta con la misma regla que
    configuración» en el visor), y arrancá agentgateway con ese archivo.
 4. Tus IAs se conectan a agentgateway (`http://…:3000/mcp`) con **su token de
    COGO**, igual que a COGO.
+
+**Con Docker** (COGO y agentgateway en el mismo `docker-compose.yml`):
+
+```yaml
+services:
+  cogo:
+    image: ghcr.io/diegoparras/cogo:latest
+    ports: ["8095:8080"]
+    environment:
+      COGO_MCP_TOKEN: ${COGO_MCP_TOKEN}
+      COGO_PORTERO_ADDR: 0.0.0.0:9100     # escucha dentro de la red de Docker
+      COGO_PORTERO_HOST: cogo:9100        # así lo encuentra agentgateway
+      COGO_PORTERO_GITHUB_KEY: ${GITHUB_TOKEN}
+    volumes:
+      - cogo-vault:/vault
+      - portero:/portero                  # lo que agentgateway necesita leer
+  agentgateway:
+    image: cr.agentgateway.dev/agentgateway:v1.8.0
+    command: ["-f", "/portero/agentgateway.yaml"]
+    ports: ["3000:3000"]                  # acá se conectan tus IAs
+    volumes:
+      - portero:/portero:ro
+    depends_on: [cogo]
+volumes:
+  cogo-vault:
+  portero:
+```
+
+El puerto 9100 **no** se publica: solo lo ve agentgateway. Primero levantá COGO
+(`docker compose up -d cogo`), conectá las herramientas en el visor, exportá
+(`docker compose exec cogo /cogo portero config -vault /vault -salida /portero
+-dueno 65532`; 65532 es el usuario de la imagen de agentgateway) y recién
+entonces `docker compose up -d agentgateway`. Cada vez que conectes o quites un
+servicio, exportá de nuevo y `docker compose restart agentgateway`.
 
 **Lo que hace COGO en cada pedido:**
 

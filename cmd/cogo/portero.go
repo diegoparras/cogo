@@ -132,29 +132,108 @@ func autorizarHerramienta(d *deps) func(ctx context.Context, quien, texto, clase
 	}
 }
 
-// cmdPortero: `cogo portero config` imprime la configuración de agentgateway.
+// cmdPortero: `cogo portero config` arma la configuración de agentgateway.
+//
+// Sin -salida la imprime, con las rutas del vault: sirve cuando COGO y
+// agentgateway corren en la misma máquina, con el mismo usuario.
+//
+// Con -salida escribe en esa carpeta todo lo que agentgateway necesita leer
+// —agentgateway.yaml, el secreto y las APIs convertidas— con las rutas de esa
+// carpeta. Es para Docker: la carpeta es un volumen que comparten los dos
+// contenedores y que agentgateway monta en la misma ruta. -dueno le da los
+// archivos al usuario de agentgateway (siguen siendo 0600: solo él los lee).
 func cmdPortero(args []string) error {
 	if len(args) == 0 || args[0] != "config" {
-		return fmt.Errorf("uso: cogo portero config [-vault dir] [-puerto 3000]")
+		return fmt.Errorf("uso: cogo portero config [-vault dir] [-puerto 3000] [-cogo host:puerto] [-salida dir] [-dueno uid]")
 	}
 	fs := flag.NewFlagSet("portero config", flag.ExitOnError)
 	dir := fs.String("vault", "vault", "vault directory")
 	puerto := fs.Int("puerto", 3000, "where agentgateway listens for your AIs")
+	cogo := fs.String("cogo", "", "how agentgateway reaches COGO's gatekeeper (default: COGO_PORTERO_HOST, else COGO_PORTERO_ADDR), e.g. cogo:9100")
+	salida := fs.String("salida", "", "write agentgateway.yaml, the shared secret and the APIs into this folder (for Docker)")
+	dueno := fs.Int("dueno", -1, "with -salida: give the files to this uid (agentgateway's user), keeping them 0600")
 	_ = fs.Parse(args[1:])
 	abs, err := filepath.Abs(*dir)
 	if err != nil {
 		return err
 	}
-	if _, err := secretoDelPortero(abs); err != nil {
-		return err
-	}
-	y, err := portero.Config(portero.Abrir(abs), portero.OpcionesConfig{
-		Puerto: *puerto, DireccionCOGO: os.Getenv("COGO_PORTERO_ADDR"),
-		ArchivoSecreto: ArchivoSecretoDelPortero(abs), Vault: abs,
-	}, os.Getenv)
+	secreto, err := secretoDelPortero(abs)
 	if err != nil {
 		return err
 	}
-	_, err = os.Stdout.Write(y)
-	return err
+	o := portero.OpcionesConfig{Puerto: *puerto, DireccionCOGO: direccionParaAgentgateway(*cogo),
+		ArchivoSecreto: ArchivoSecretoDelPortero(abs), Vault: abs}
+	cat := portero.Abrir(abs)
+	if *salida == "" {
+		y, err := portero.Config(cat, o, os.Getenv)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(y)
+		return err
+	}
+	return exportarPortero(cat, o, secreto, abs, *salida, *dueno)
+}
+
+// direccionParaAgentgateway: la dirección donde COGO escucha (0.0.0.0:9100)
+// no siempre es la que usa agentgateway para llegar (cogo:9100 en Docker).
+func direccionParaAgentgateway(flag string) string {
+	for _, v := range []string{flag, os.Getenv("COGO_PORTERO_HOST"), os.Getenv("COGO_PORTERO_ADDR")} {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func exportarPortero(cat *portero.Catalogo, o portero.OpcionesConfig, secreto, vault, salida string, dueno int) error {
+	dst, err := filepath.Abs(salida)
+	if err != nil {
+		return err
+	}
+	apis := filepath.Join(dst, "apis")
+	if err := os.MkdirAll(apis, 0o700); err != nil {
+		return err
+	}
+	o.ArchivoSecreto = filepath.Join(dst, "portero.secret")
+	o.DirAPIs = apis
+	y, err := portero.Config(cat, o, os.Getenv)
+	if err != nil {
+		return err
+	}
+	escritos := []string{dst, apis}
+	escribir := func(ruta string, b []byte) error {
+		if err := os.WriteFile(ruta, b, 0o600); err != nil {
+			return err
+		}
+		escritos = append(escritos, ruta)
+		return nil
+	}
+	if err := escribir(o.ArchivoSecreto, []byte(secreto+"\n")); err != nil {
+		return err
+	}
+	for _, sv := range cat.Servicios() {
+		if sv.Tipo != portero.TipoOpenAPI {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(portero.DirAPIs(vault), filepath.Base(sv.Esquema)))
+		if err != nil {
+			return fmt.Errorf("la API %s: %w", sv.Nombre, err)
+		}
+		if err := escribir(filepath.Join(apis, filepath.Base(sv.Esquema)), b); err != nil {
+			return err
+		}
+	}
+	if err := escribir(filepath.Join(dst, "agentgateway.yaml"), y); err != nil {
+		return err
+	}
+	if dueno >= 0 {
+		for _, r := range escritos {
+			if err := os.Chown(r, dueno, dueno); err != nil {
+				return fmt.Errorf("no pude darle %s al usuario %d: %w", r, dueno, err)
+			}
+		}
+	}
+	fmt.Fprintf(os.Stderr, "cogo: configuración del portero en %s (agentgateway -f %s)\n", dst, filepath.Join(dst, "agentgateway.yaml"))
+	return nil
 }

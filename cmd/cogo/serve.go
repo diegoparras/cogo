@@ -113,7 +113,7 @@ func cmdServe(args []string) error {
 	}
 	vaultAbs, _ := filepath.Abs(*dir) // agentgateway lee el secreto y las APIs por ruta absoluta
 	visor.UsarPortero(herramientas, pararPortero != nil, portero.OpcionesConfig{
-		DireccionCOGO: os.Getenv("COGO_PORTERO_ADDR"), ArchivoSecreto: ArchivoSecretoDelPortero(vaultAbs), Vault: vaultAbs,
+		DireccionCOGO: direccionParaAgentgateway(""), ArchivoSecreto: ArchivoSecretoDelPortero(vaultAbs), Vault: vaultAbs,
 	})
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
