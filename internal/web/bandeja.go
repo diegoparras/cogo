@@ -105,7 +105,7 @@ func (s *Server) handleBandeja(w http.ResponseWriter, r *http.Request) {
 		recientes = recientes[len(recientes)-10:]
 	}
 	writeJSON(w, map[string]any{
-		"ok": true, "disputas": disputas, "permisos": permisos,
+		"ok": true, "disputas": disputas, "herramientas_nuevas": s.catalogo().Pendientes(), "permisos": permisos,
 		"credito": credito, "nombres": nombres, "minimo": fallo.MinimoParaOpinar,
 		"fallos": len(fallos), "recientes": recientes,
 	})

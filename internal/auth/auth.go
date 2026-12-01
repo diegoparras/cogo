@@ -278,6 +278,22 @@ func (a *Auth) grant(r *http.Request) (caller string, readOnly bool, perfil stri
 	return "", false, "", false
 }
 
+// Identificar verifica un encabezado Authorization que llegó por otro camino:
+// el portero de herramientas lo reenvía dentro de su consulta gRPC. Es el mismo
+// criterio que el gate (la raíz o un token emitido); una sesión de navegador no
+// cuenta, porque no viaja en ese encabezado.
+func (a *Auth) Identificar(authorization string) (caller string, ok bool) {
+	if !a.enabled {
+		return "", false
+	}
+	r, _ := http.NewRequest(http.MethodGet, "/mcp", nil)
+	r.Header.Set("Authorization", authorization)
+	// El pedido armado no lleva cookie: si el modo es federado, no hay sesión
+	// que encontrar, y solo cuenta el token.
+	caller, _, _, ok = a.grant(r)
+	return caller, ok
+}
+
 // authorized is the boolean form (used by /auth/me).
 func (a *Auth) authorized(r *http.Request) bool { _, _, ok := a.authorize(r); return ok }
 

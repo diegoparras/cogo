@@ -181,6 +181,20 @@ func (s *Store) PendienteEnBandeja(accion string, ahora time.Time) (string, bool
 	return mejor, mejor != ""
 }
 
+// AprobadaEnBandeja devuelve una aprobación de la bandeja, sin usar y vigente,
+// para exactamente esta acción. Es la vuelta del portero de herramientas: la IA
+// repite la misma llamada y no tiene dónde citar un recibo.
+func (s *Store) AprobadaEnBandeja(accion string, ahora time.Time) (string, bool) {
+	accion = strings.TrimSpace(accion)
+	mejor, cuando := "", time.Time{}
+	for id, d := range s.Estados(ahora) {
+		if d.Via == ViaBandeja && d.Estado == Aprobada && strings.TrimSpace(d.Accion) == accion && d.Resuelta.After(cuando) {
+			mejor, cuando = id, d.Resuelta
+		}
+	}
+	return mejor, mejor != ""
+}
+
 // PorToolUse devuelve el recibo pendiente de una llamada del harness.
 func (s *Store) PorToolUse(id string) (string, bool) {
 	if strings.TrimSpace(id) == "" {

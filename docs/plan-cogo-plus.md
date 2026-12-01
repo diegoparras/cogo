@@ -115,3 +115,16 @@ documentación y el dueño la revisa. El método HTTP fija cuánta prueba pide
 cada acción, y toda herramienta nueva entra en cuarentena.
 *Listo cuando:* GitHub, n8n y una API propia convertida funcionan desde dos
 IAs distintas, con el freno en las escrituras.
+*Hecho (2026-12-01):* COGO habla el contrato real de agentgateway
+(`ext_mcp.proto`, gRPC) en `internal/portero`. Identifica a cada IA por su
+token. Las herramientas nuevas o cambiadas quedan en cuarentena y no aparecen
+en el listado. La clase sale del nombre, las anotaciones o el método HTTP. Lo
+que no es lectura pasa por `authorize` y por la bandeja (una aprobación sirve
+para la misma llamada, una vez). Hay permisos por IA. COGO pone las llaves y
+saca el token de la IA. La pestaña **Herramientas** conecta, aprueba, convierte
+APIs (con borrador del modelo) y arma la configuración de agentgateway, que
+valida contra su esquema oficial.
+*Pendiente:* probarlo con agentgateway corriendo (no se pudo ejecutar su
+binario en esta sesión) y con GitHub, n8n y una API real desde dos IAs. Las
+apps de chat que entran por OAuth necesitarían que el portero publique los
+metadatos de login de COGO; por ahora, el portero es para clientes con token.

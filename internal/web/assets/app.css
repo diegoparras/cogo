@@ -170,6 +170,31 @@ main.radiografia .viewhead .vh-eyebrow { color: var(--radio); }
 .tk-cfg { margin: 0 0 10px; background: var(--code-bg, #1c2029); color: var(--code-ink, #d7dce6); border-radius: 9px; padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; }
 
 /* ---- contradicciones persistidas (pestaña Revisión) ---- */
+.herr { display: flex; flex-direction: column; gap: 10px; }
+.herr-nombre { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+.herr-cambio { font-size: 11px; color: var(--err); font-weight: 600; }
+.herr-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.herr-lbl { font-size: 12px; color: var(--muted); }
+.herr-porque { font-size: 12px; color: var(--muted); }
+.herr-clase { font-size: 12.5px; padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+.herr-svc { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.herr-svc-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.herr-svc-head .mini { margin-left: auto; }
+.herr-svc-nombre { font-weight: 700; font-size: 14px; }
+.herr-svc-tipo { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-2); font-weight: 700; }
+.herr-svc-dir { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+.herr-svc-det { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.herr-ok { color: var(--ok); }
+.herr-falta { color: var(--warn); font-family: var(--mono); font-size: 12px; }
+.herr-tabla td:first-child { font-family: var(--mono); font-size: 12.5px; }
+.herr-form { display: flex; flex-direction: column; gap: 8px; max-width: 720px; margin-top: 8px; }
+.herr-form > button { align-self: flex-start; }
+.herr-campo { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.herr-json { font-family: var(--mono); font-size: 12px; }
+.herr-ops { display: flex; flex-direction: column; gap: 3px; }
+.herr-op { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; }
+.herr-metodo { font-family: var(--mono); font-size: 11px; font-weight: 700; min-width: 54px; color: var(--muted-2); }
+.permiso-accion-txt { font-size: 14px; margin: 6px 0 2px; }
 .tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; vertical-align: 1px; }
 .tab-badge.hidden { display: none; }
 .bandeja { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }

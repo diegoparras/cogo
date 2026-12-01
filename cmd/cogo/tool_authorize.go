@@ -69,14 +69,25 @@ func registrarAuthorize(s *mcp.Server, d *deps) {
 // ya había uno esperando por la misma acción, no se apila otro: el agente
 // reintentando no llena la bandeja.
 func dejarEnLaBandeja(d *deps, recibo, accionTexto string) string {
-	dec := decision.Abrir(d.dir)
-	if previo, ok := dec.PendienteEnBandeja(accionTexto, time.Now().UTC()); ok {
-		recibo = previo
-	} else if err := dec.Pedir(decision.Pedido{Recibo: recibo, Accion: accionTexto, Via: decision.ViaBandeja, Cuando: time.Now().UTC()}); err != nil {
+	recibo, ok := asentarEnLaBandeja(d, recibo, accionTexto)
+	if !ok {
 		return ""
 	}
 	return "\n\nThis request is waiting in the person's COGO inbox (receipt " + recibo + "). Tell the person. " +
 		"If they approve it there, call authorize again with the SAME action and receipt: \"" + recibo + "\". The approval works once."
+}
+
+// asentarEnLaBandeja deja el pedido (o encuentra el que ya esperaba) y
+// devuelve su recibo.
+func asentarEnLaBandeja(d *deps, recibo, accionTexto string) (string, bool) {
+	dec := decision.Abrir(d.dir)
+	if previo, ok := dec.PendienteEnBandeja(accionTexto, time.Now().UTC()); ok {
+		return previo, true
+	}
+	if err := dec.Pedir(decision.Pedido{Recibo: recibo, Accion: accionTexto, Via: decision.ViaBandeja, Cuando: time.Now().UTC()}); err != nil {
+		return "", false
+	}
+	return recibo, true
 }
 
 // usarPermisoDeLaBandeja gasta una aprobación de la persona. La acción tiene

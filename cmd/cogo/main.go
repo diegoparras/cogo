@@ -68,6 +68,8 @@ func main() {
 		err = cmdMCPB(args)
 	case "install":
 		err = cmdInstall(args)
+	case "portero":
+		err = cmdPortero(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -89,6 +91,8 @@ usage: cogo <command> [flags] [args]
 
 commands:
   init                 create a vault (index.md, log.md)
+  portero config       print the agentgateway config for your tools (-vault, -puerto 3000);
+                       COGO_PORTERO_ADDR says where COGO listens for it
   add [file.md]        validate, color and store a note (stdin if no file)
   importar <raiz>      cold start: turn CLAUDE.md, AGENTS.md, README and docs/ into
                        yellow notes anchored to file:line (-project required; -dry to preview);

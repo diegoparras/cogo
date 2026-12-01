@@ -116,6 +116,8 @@ var rutasDeAdministracion = []string{
 	// permiso. Y resolver o descartar una contradicción es lo mismo por otra
 	// puerta.
 	"/api/bandeja", "/api/contradictions",
+	// Las herramientas: qué se conecta, qué se aprueba y con qué llaves.
+	"/api/portero",
 }
 
 func esRutaDeAdministracion(path string) bool {

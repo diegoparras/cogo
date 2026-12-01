@@ -16,6 +16,7 @@ import (
 	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/embed"
 	"github.com/diegoparras/cogo/internal/llm"
+	"github.com/diegoparras/cogo/internal/portero"
 	"github.com/diegoparras/cogo/internal/suasion"
 	"github.com/diegoparras/cogo/internal/tokens"
 	"github.com/diegoparras/cogo/internal/web"
@@ -80,6 +81,16 @@ func cmdServe(args []string) error {
 		return err
 	}
 
+	// El portero de herramientas, si COGO_PORTERO_ADDR lo pide.
+	herramientas := portero.Abrir(*dir)
+	pararPortero, err := configurarPortero(d, authn, herramientas)
+	if err != nil {
+		return err
+	}
+	if pararPortero != nil {
+		defer pararPortero()
+	}
+
 	// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
 	if err := checkExposure(*httpAddr, authn); err != nil {
 		return err
@@ -100,6 +111,10 @@ func cmdServe(args []string) error {
 	if puerta != nil {
 		visor.UsarGasto(resumenDeGasto(*dir, gasto), puerta.Proveedores())
 	}
+	vaultAbs, _ := filepath.Abs(*dir) // agentgateway lee el secreto y las APIs por ruta absoluta
+	visor.UsarPortero(herramientas, pararPortero != nil, portero.OpcionesConfig{
+		DireccionCOGO: os.Getenv("COGO_PORTERO_ADDR"), ArchivoSecreto: ArchivoSecretoDelPortero(vaultAbs), Vault: vaultAbs,
+	})
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
 	if j, err := journalDe(*dir); err == nil {

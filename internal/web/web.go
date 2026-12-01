@@ -36,6 +36,7 @@ import (
 	"github.com/diegoparras/cogo/internal/lint"
 	"github.com/diegoparras/cogo/internal/llm"
 	"github.com/diegoparras/cogo/internal/parametros"
+	"github.com/diegoparras/cogo/internal/portero"
 	"github.com/diegoparras/cogo/internal/purga"
 	"github.com/diegoparras/cogo/internal/recibo"
 	"github.com/diegoparras/cogo/internal/savings"
@@ -84,6 +85,12 @@ type Server struct {
 	// proveedores dice cuáles están encendidos.
 	gasto       func(dias int) any
 	proveedores []string
+	// herramientas es el catálogo del portero (Fase 5), compartido con su
+	// servidor gRPC; porteroEncendido dice si agentgateway tiene a quién
+	// preguntarle.
+	herramientas     *portero.Catalogo
+	porteroEncendido bool
+	porteroOpciones  portero.OpcionesConfig
 
 	mu       sync.RWMutex
 	provider llm.Provider
@@ -161,6 +168,12 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("/api/bandeja", s.handleBandeja)
 	mux.HandleFunc("/api/bandeja/fallo", s.handleFallo)
 	mux.HandleFunc("/api/bandeja/permiso", s.handlePermiso)
+	mux.HandleFunc("/api/portero", s.handlePortero)
+	mux.HandleFunc("/api/portero/servicio", s.handlePorteroServicio)
+	mux.HandleFunc("/api/portero/herramienta", s.handlePorteroHerramienta)
+	mux.HandleFunc("/api/portero/borrador", s.handlePorteroBorrador)
+	mux.HandleFunc("/api/portero/api", s.handlePorteroAPI)
+	mux.HandleFunc("/api/portero/config", s.handlePorteroConfig)
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/settings/test", s.handleTestLLM)
 	mux.HandleFunc("/api/settings/test-embed", s.handleTestEmbed)
@@ -886,6 +899,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"login_apps":       s.loginApps != "",
 		"mcp_url":          s.loginApps,
 		"puerta":           s.proveedores,
+		"portero":          s.porteroEncendido || len(s.catalogo().Servicios()) > 0,
 	})
 }
 

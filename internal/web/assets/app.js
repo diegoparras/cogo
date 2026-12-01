@@ -803,6 +803,9 @@ async function loadConfig() {
   // La puerta de los modelos: si está encendida, aparece la pestaña Gasto.
   state.puerta = c.puerta || [];
   $$(".tab[data-view=gasto]").forEach(n => n.classList.toggle("hidden", !state.puerta.length));
+  // Las herramientas (el portero): la pestaña aparece si está encendido o hay algo conectado.
+  state.portero = !!c.portero;
+  $$(".tab[data-view=herramientas]").forEach(n => n.classList.toggle("hidden", !state.portero));
   // El número de la bandeja: cuántas cosas esperan una decisión.
   apiOrError("/api/bandeja").then(r => { if (r.ok) actualizarBadgeBandeja(r); });
   // Guard y Veracidad solo se ven si el servidor las encendió (-perfil todo).
@@ -886,7 +889,7 @@ function render() {
   const main = el("div", "view-root");
   host.appendChild(main);
   if (state.editing) { renderEditor(main); return; }
-  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, gasto: renderGasto, guard: renderGuard, xray: renderVeracidad }[state.view])(main);
+  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, gasto: renderGasto, herramientas: renderHerramientas, guard: renderGuard, xray: renderVeracidad }[state.view])(main);
 }
 
 // ---------- vault ----------
@@ -1105,6 +1108,223 @@ function renderMejoras(main, mejoras) {
     }
     main.appendChild(caja);
   });
+}
+
+// ---------- herramientas (el portero) ----------
+// Tus IAs usan tus herramientas por un portero (agentgateway) que le pregunta a
+// COGO antes de cada acción. Acá se conecta, se aprueba y se convierte.
+const CLASE_ES = { informative: "solo lee", reversible: "escribe", costly: "costosa", irreversible: "sin vuelta atrás" };
+const CLASES = ["informative", "reversible", "costly", "irreversible"];
+
+async function renderHerramientas(main) {
+  viewHead(main, "Suite Escriba · Memoria", "Herramientas",
+    "Tus IAs usan tus herramientas a través de un portero que le pregunta a COGO antes de cada acción. Leer pasa; escribir pide respaldo o tu permiso. Lo nuevo espera tu aprobación.");
+  const box = el("div", "herr");
+  main.appendChild(box);
+  const recargar = async () => {
+    const r = await apiOrError("/api/portero");
+    box.innerHTML = "";
+    if (!r.ok) { box.appendChild(el("div", "empty", r.error || "No se pudo leer.")); return; }
+    const badge = $("#herramientasBadge");
+    if (badge) { badge.textContent = String(r.pendientes || 0); badge.classList.toggle("hidden", !r.pendientes); }
+    if (!r.encendido) {
+      box.appendChild(el("p", "gasto-nota", "El portero está apagado. Se enciende en el servidor con COGO_PORTERO_ADDR (por ejemplo 127.0.0.1:9100), y agentgateway usa la configuración de abajo. Mientras tanto podés ir conectando y aprobando."));
+    } else {
+      const u = r.uso || {};
+      box.appendChild(el("p", "gasto-nota", "Últimos 7 días: " + (u.pasa || 0) + " llamadas pasaron · " + (u.frena || 0) + " frenadas · " + ((u.cuarentena || 0) + (u.bloqueada || 0) + (u["sin-permiso"] || 0)) + " rechazadas por cuarentena o permisos."));
+    }
+    const hs = r.herramientas || [];
+    const esperan = hs.filter(h => h.estado === "cuarentena");
+    if (esperan.length) {
+      box.appendChild(el("h3", "deidad-h3", esperan.length === 1 ? "Una espera tu aprobación" : esperan.length + " esperan tu aprobación"));
+      esperan.forEach(h => box.appendChild(herrCard(h, recargar)));
+    }
+    (r.servicios || []).forEach(sv => box.appendChild(servicioBloque(sv, hs.filter(h => h.servicio === sv.nombre), recargar)));
+    if (!(r.servicios || []).length) box.appendChild(el("p", "gasto-nota", "Todavía no conectaste ninguna herramienta."));
+    box.appendChild(formServicio(recargar));
+    box.appendChild(formConvertir(r.modelo, recargar));
+    box.appendChild(bloqueConfig());
+  };
+  recargar();
+}
+
+async function decidirHerramienta(h, cambios, recargar) {
+  const r = await apiOrError("/api/portero/herramienta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ servicio: h.servicio, nombre: h.nombre }, cambios)) });
+  if (!r.ok) return r.error;
+  recargar();
+  return "";
+}
+
+function selectorClase(h, recargar) {
+  const sel = el("select", "herr-clase");
+  sel.id = "clase-" + h.servicio + "-" + h.nombre;
+  sel.setAttribute("aria-label", "Clase de " + h.nombre);
+  CLASES.forEach(c => { const o = el("option", null, CLASE_ES[c]); o.value = c; if (c === h.clase) o.selected = true; sel.appendChild(o); });
+  sel.addEventListener("change", () => decidirHerramienta(h, { clase: sel.value }, recargar));
+  return sel;
+}
+
+function herrCard(h, recargar) {
+  const card = el("div", "bandeja-card herr-card");
+  const head = el("div", "contra-head");
+  head.appendChild(el("span", "bandeja-tag", h.servicio));
+  head.appendChild(el("span", "herr-nombre", h.nombre));
+  if (h.cambio) head.appendChild(el("span", "herr-cambio", "cambió desde que la aprobaste"));
+  card.appendChild(head);
+  if (h.descripcion) card.appendChild(el("div", "contra-reason", h.descripcion));
+  const fila = el("div", "herr-fila");
+  fila.appendChild(el("span", "herr-lbl", "Clase:"));
+  fila.appendChild(selectorClase(h, recargar));
+  fila.appendChild(el("span", "herr-porque", h.por_que || ""));
+  card.appendChild(fila);
+  const acts = el("div", "contra-acts");
+  const msg = el("span", "bandeja-msg");
+  const si = el("button", "mini", "Aprobar");
+  si.addEventListener("click", async () => { msg.textContent = await decidirHerramienta(h, { estado: "aprobada" }, recargar); });
+  const no = el("button", "mini ghost", "Bloquear");
+  no.addEventListener("click", async () => { msg.textContent = await decidirHerramienta(h, { estado: "bloqueada" }, recargar); });
+  acts.appendChild(si); acts.appendChild(no); acts.appendChild(msg);
+  card.appendChild(acts);
+  return card;
+}
+
+function servicioBloque(sv, hs, recargar) {
+  const b = el("div", "herr-svc");
+  const head = el("div", "herr-svc-head");
+  head.appendChild(el("span", "herr-svc-nombre", sv.nombre));
+  head.appendChild(el("span", "herr-svc-tipo", sv.tipo === "openapi" ? "API convertida" : "servidor MCP"));
+  head.appendChild(el("span", "herr-svc-dir", sv.direccion));
+  const quitar = el("button", "mini ghost", "Quitar");
+  quitar.addEventListener("click", () => {
+    if (quitar.dataset.ok) {
+      apiOrError("/api/portero/servicio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: sv.nombre, quitar: true }) }).then(recargar);
+    } else { quitar.dataset.ok = "1"; quitar.textContent = "¿Seguro? Quitar"; }
+  });
+  head.appendChild(quitar);
+  b.appendChild(head);
+  const det = el("div", "herr-svc-det");
+  det.appendChild(el("span", sv.llave ? "herr-ok" : "herr-falta", sv.llave ? "llave puesta" : "sin llave: " + sv.variable));
+  det.appendChild(el("span", null, sv.quienes && sv.quienes.length ? "la usan: " + sv.quienes.join(", ") : "la usan todas tus IAs"));
+  b.appendChild(det);
+  if (!hs.length) { b.appendChild(el("p", "gasto-nota", "Sus herramientas aparecen acá la primera vez que una IA las lista a través del portero.")); return b; }
+  const scroll = el("div", "gasto-scroll");
+  const tb = el("table", "gasto-tabla herr-tabla");
+  const h = el("tr"); ["herramienta", "clase", "estado", ""].forEach(x => h.appendChild(el("th", null, x))); tb.appendChild(h);
+  hs.forEach(x => {
+    const f = el("tr");
+    f.appendChild(el("td", null, x.nombre));
+    const tdc = el("td"); tdc.appendChild(selectorClase(x, recargar)); f.appendChild(tdc);
+    f.appendChild(el("td", null, { cuarentena: "en cuarentena", aprobada: "aprobada", bloqueada: "bloqueada" }[x.estado] || x.estado));
+    const tda = el("td");
+    const btn = el("button", "mini ghost", x.estado === "aprobada" ? "Bloquear" : "Aprobar");
+    btn.addEventListener("click", () => decidirHerramienta(x, { estado: x.estado === "aprobada" ? "bloqueada" : "aprobada" }, recargar));
+    tda.appendChild(btn); f.appendChild(tda);
+    tb.appendChild(f);
+  });
+  scroll.appendChild(tb);
+  b.appendChild(scroll);
+  return b;
+}
+
+function campo(id, etiqueta, ph) {
+  const w = el("label", "herr-campo");
+  w.htmlFor = id;
+  w.appendChild(el("span", null, etiqueta));
+  const i = el("input"); i.id = id; i.placeholder = ph || "";
+  w.appendChild(i);
+  return [w, i];
+}
+
+function formServicio(recargar) {
+  const f = el("div", "herr-form");
+  f.appendChild(el("h3", "deidad-h3", "Conectar un servidor MCP"));
+  f.appendChild(el("p", "gasto-nota", "La llave no se escribe acá: va en el entorno del servidor, en la variable que te indica COGO. Las herramientas nuevas entran en cuarentena."));
+  const [w1, nombre] = campo("svcNombre", "Nombre", "github");
+  const [w2, dir] = campo("svcDir", "Dirección", "https://api.githubcopilot.com/mcp/");
+  const [w3, quienes] = campo("svcQuienes", "Qué IAs la usan (vacío = todas)", "Claude Code, ChatGPT");
+  [w1, w2, w3].forEach(x => f.appendChild(x));
+  const msg = el("div", "asis-msg");
+  const b = el("button", null, "Conectar");
+  b.addEventListener("click", async () => {
+    const qs = quienes.value.split(",").map(x => x.trim()).filter(Boolean);
+    const r = await apiOrError("/api/portero/servicio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: nombre.value.trim(), direccion: dir.value.trim(), quienes: qs }) });
+    if (!r.ok) { msg.className = "asis-msg bad"; msg.textContent = r.error; return; }
+    recargar();
+  });
+  f.appendChild(b); f.appendChild(msg);
+  return f;
+}
+
+function formConvertir(hayModelo, recargar) {
+  const f = el("div", "herr-form");
+  f.appendChild(el("h3", "deidad-h3", "Convertir una API en herramienta"));
+  f.appendChild(el("p", "gasto-nota", "Si la API tiene descripción OpenAPI, pegala abajo. Si no, pegá su documentación y " + (hayModelo ? "el modelo de COGO arma la descripción" : "conectá un modelo en Ajustes para que COGO la arme") + ": vos la revisás antes de guardar. El método de cada operación decide cuánto la cuida COGO."));
+  const [w1, nombre] = campo("apiNombre", "Nombre", "mi-api");
+  const [w2, dir] = campo("apiDir", "Dirección base", "https://api.ejemplo.com");
+  [w1, w2].forEach(x => f.appendChild(x));
+  const doc = el("textarea", "md"); doc.id = "apiDoc"; doc.rows = 5; doc.placeholder = "Documentación de la API (texto o markdown)…";
+  f.appendChild(doc);
+  const armar = el("button", "ghost", "Armar la descripción");
+  armar.disabled = !hayModelo;
+  f.appendChild(armar);
+  const esq = el("textarea", "md herr-json"); esq.id = "apiEsquema"; esq.rows = 10; esq.placeholder = "Descripción OpenAPI 3 (JSON)…";
+  f.appendChild(esq);
+  const ops = el("div", "herr-ops");
+  f.appendChild(ops);
+  const msg = el("div", "asis-msg");
+  const verOps = (lista) => {
+    ops.innerHTML = "";
+    (lista || []).forEach(o => {
+      const r = el("div", "herr-op");
+      r.appendChild(el("span", "herr-metodo", o.metodo));
+      r.appendChild(el("span", "herr-nombre", o.nombre));
+      r.appendChild(el("span", "herr-porque", CLASE_ES[o.clase] || o.clase));
+      ops.appendChild(r);
+    });
+  };
+  armar.addEventListener("click", async () => {
+    armar.disabled = true; msg.className = "asis-msg"; msg.textContent = "Leyendo la documentación…";
+    const r = await apiOrError("/api/portero/borrador", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: nombre.value.trim(), direccion: dir.value.trim(), documentacion: doc.value }) });
+    armar.disabled = false;
+    if (!r.ok) { msg.className = "asis-msg bad"; msg.textContent = r.error; return; }
+    esq.value = r.esquema; verOps(r.operaciones);
+    msg.className = r.problema ? "asis-msg bad" : "asis-msg good";
+    msg.textContent = r.problema ? "Revisala: " + r.problema : "Borrador listo: " + r.cantidad + " operaciones. Revisá que no falte ni sobre nada antes de guardar.";
+  });
+  const guardar = el("button", null, "Guardar la API");
+  guardar.addEventListener("click", async () => {
+    const r = await apiOrError("/api/portero/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: nombre.value.trim(), direccion: dir.value.trim(), esquema: esq.value }) });
+    if (!r.ok) { msg.className = "asis-msg bad"; msg.textContent = r.error; return; }
+    verOps(r.operaciones);
+    msg.className = "asis-msg good";
+    msg.textContent = "Guardada. Si pide llave, va en " + r.variable + ". Sus herramientas entran en cuarentena la primera vez que el portero las lista.";
+    setTimeout(recargar, 1500);
+  });
+  f.appendChild(guardar); f.appendChild(msg);
+  return f;
+}
+
+function bloqueConfig() {
+  const f = el("div", "herr-form");
+  f.appendChild(el("h3", "deidad-h3", "Configuración del portero"));
+  f.appendChild(el("p", "gasto-nota", "agentgateway lee este archivo. Lo arma COGO con lo que conectaste: no lleva ninguna llave. Volvé a copiarlo cuando agregues o quites algo."));
+  const ver = el("button", "ghost", "Ver la configuración");
+  const pre = el("pre", "tk-cfg"); pre.hidden = true;
+  const cp = el("button", "mini ghost", "copiar"); cp.hidden = true;
+  ver.addEventListener("click", async () => {
+    const r = await apiOrError("/api/portero/config");
+    pre.hidden = false;
+    pre.textContent = r.ok ? r.yaml : (r.error || "No se pudo armar.");
+    cp.hidden = !r.ok;
+  });
+  cp.addEventListener("click", () => {
+    navigator.clipboard.writeText(pre.textContent).then(() => { cp.textContent = "copiado"; }).catch(() => {
+      const rg = document.createRange(); rg.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    });
+    setTimeout(() => cp.textContent = "copiar", 1200);
+  });
+  f.appendChild(ver); f.appendChild(pre); f.appendChild(cp);
+  return f;
 }
 
 // stateLabel names the lifecycle state in Spanish for the badge.
@@ -3467,7 +3687,22 @@ async function renderBandejaItems(box, refresh) {
   const credito = {};
   (r.credito || []).forEach(c => { credito[c.autor] = c; });
   const permisos = r.permisos || [], disputas = r.disputas || [];
-  if (!permisos.length && !disputas.length) {
+  const nuevas = r.herramientas_nuevas || 0;
+  if (nuevas) {
+    const card = el("div", "bandeja-card permiso");
+    const head = el("div", "contra-head");
+    head.appendChild(el("span", "bandeja-tag", "Herramientas"));
+    card.appendChild(head);
+    card.appendChild(el("div", "permiso-accion-txt", nuevas === 1 ? "Una herramienta nueva espera tu aprobación." : nuevas + " herramientas nuevas esperan tu aprobación."));
+    card.appendChild(el("div", "contra-reason", "Hasta que las apruebes, ninguna IA las ve ni las usa. Si una ya aprobada cambió lo que dice de sí misma, también vuelve acá."));
+    const acts = el("div", "contra-acts");
+    const ir = el("button", "mini", "Ver herramientas");
+    ir.addEventListener("click", () => { location.hash = "herramientas"; });
+    acts.appendChild(ir);
+    card.appendChild(acts);
+    box.appendChild(card);
+  }
+  if (!permisos.length && !disputas.length && !nuevas) {
     const vacio = el("div", "bandeja-vacia");
     vacio.appendChild(el("div", "bandeja-vacia-t", "No hay nada que decidir."));
     vacio.appendChild(el("div", "bandeja-vacia-s", "Cuando dos IAs no coincidan, o una te pida permiso para algo grave, va a aparecer acá."));
@@ -3495,7 +3730,7 @@ function haceRato(iso) {
 }
 
 function actualizarBadgeBandeja(r) {
-  const n = ((r && r.permisos) || []).length + ((r && r.disputas) || []).length;
+  const n = ((r && r.permisos) || []).length + ((r && r.disputas) || []).length + ((r && r.herramientas_nuevas) || 0);
   const b = $("#bandejaBadge");
   if (!b) return;
   b.textContent = n > 99 ? "99+" : String(n);

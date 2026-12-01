@@ -223,6 +223,9 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | `COGO_MCP_TOKEN` | — | token Bearer raíz (bootstrap/break-glass). Prende el **modo token**. |
 | `COGO_GW_ANTHROPIC_KEY` · `_OPENAI_KEY` · `_XAI_KEY` · `_OPENROUTER_KEY` | — | llaves de proveedor: encienden la **puerta de los modelos** (ver §10c). Viven solo en el servidor. `COGO_GW_<NOMBRE>_URL` cambia la dirección. |
 | `COGO_GW_OLLAMA_URL` | — | Ollama por la puerta (no pide llave), p. ej. `http://ollama:11434`. |
+| `COGO_PORTERO_ADDR` | — | dirección gRPC donde agentgateway le pregunta a COGO antes de cada herramienta (p. ej. `127.0.0.1:9100`). Prende el **portero de herramientas** (ver §10e). Necesita auth. |
+| `COGO_PORTERO_SECRET` | generado | secreto compartido con agentgateway (24+ caracteres). Si no está, COGO genera uno en `.cogo/portero.secret`. |
+| `COGO_PORTERO_<SERVICIO>_KEY` | — | la llave de cada herramienta (p. ej. `COGO_PORTERO_GITHUB_KEY`). COGO la pone solo en los pedidos que deja pasar. |
 | `COGO_PUBLIC_URL` | — | dirección pública con https (`https://tu-dominio`). Prende el **login estándar de MCP** para las apps de chat (ver §10b). Necesita `COGO_MCP_TOKEN` o `AUTH_MODE=federado`. |
 | `AUTH_MODE` | `standalone` | `federado` prende el login OIDC (Lockatus). |
 | `LOCKATUS_ISSUER` | — | URL del proveedor OIDC (debe ser alcanzable desde el **navegador**). |
@@ -522,6 +525,64 @@ ven una razón concreta para no hacerlo. Si uno objeta, la decisión pasa a vos,
 con la objeción. Si todos dicen que sí, nada cambia. Lo que cuesta aparece en
 Gasto como «COGO (segunda opinión)». Conviene usar modelos de otra casa que la
 IA que trabaja: los de una misma familia se equivocan juntos.
+
+---
+
+## 10e. Tus herramientas (el portero)
+
+Tus herramientas —GitHub, n8n, una API tuya— se conectan una vez y las usan
+todas tus IAs, a través de **agentgateway** (el portero, Apache-2.0). Antes de
+cada llamada el portero le pregunta a COGO; COGO contesta con la misma regla que
+`authorize`.
+
+**Encenderlo:**
+
+1. En COGO: `COGO_PORTERO_ADDR=127.0.0.1:9100` (con auth encendida). Las llaves
+   van como `COGO_PORTERO_GITHUB_KEY=…`, una por servicio.
+2. En el visor, pestaña **Herramientas**: conectá cada servidor MCP, o convertí
+   una API (abajo).
+3. `cogo portero config -vault /vault > agentgateway.yaml` (o «Ver la
+   configuración» en el visor), y arrancá agentgateway con ese archivo.
+4. Tus IAs se conectan a agentgateway (`http://…:3000/mcp`) con **su token de
+   COGO**, igual que a COGO.
+
+**Lo que hace COGO en cada pedido:**
+
+- **Cuarentena.** Toda herramienta nueva espera tu aprobación: hasta entonces
+  ninguna IA la ve en el listado ni la puede llamar. Si una aprobada cambia lo
+  que dice de sí misma (su descripción o sus parámetros), vuelve sola a
+  cuarentena.
+- **Leer pasa; escribir pregunta.** Cada herramienta tiene una clase: *solo lee*,
+  *escribe*, *costosa* o *sin vuelta atrás*. Sale de su nombre, de sus
+  anotaciones y, en una API convertida, del método HTTP (GET lee, POST/PUT/PATCH
+  escribe, DELETE sin vuelta atrás). La podés cambiar. Lo que no es lectura pasa
+  por `authorize`: si no hay respaldo, la llamada queda en **Tu bandeja**; si la
+  aprobás, la misma llamada (mismos argumentos) pasa una vez.
+- **Qué IA usa qué.** Cada servicio puede limitarse a algunas IAs.
+- **Las llaves las pone COGO.** La configuración de agentgateway no lleva
+  ninguna llave. Cuando COGO deja pasar, le saca al pedido el token de la IA y
+  le pone la llave de ese servicio, y solo la de ese servicio.
+- **Solo números.** En `.cogo/portero/` queda quién llamó a qué y qué se
+  decidió, nunca los argumentos ni las respuestas.
+- **Si COGO no contesta, no pasa nada** (`failClosed`). El portero espera 10
+  segundos; COGO se da 8.
+
+**Convertir una API.** Con descripción OpenAPI, pegala y guardala. Sin ella,
+pegá la documentación y el modelo de COGO arma un borrador que revisás antes de
+guardar: no inventa endpoints, y cada operación necesita su `operationId` (es el
+nombre de la herramienta). Si la documentación trae algo que parece una llave,
+no se manda al modelo. La descripción queda en `.cogo/apis/`.
+
+**Seguridad del canal.** El portero y COGO se hablan por gRPC con un secreto
+compartido. Ese canal no va cifrado: mantenelo en loopback o dentro de una red
+privada (la misma red de Docker, por ejemplo).
+
+**Verificado y por verificar.** El contrato (`ext_mcp.proto`) es el de
+agentgateway, copiado tal cual, y la configuración generada valida contra su
+esquema oficial. Falta probarlo con agentgateway corriendo: que el secreto
+viaje como `Authorization: Bearer` desde `backendAuth.key`, que la llave con
+nombre (`mcpGuardrails.cogo_llave_<servicio>`) llegue a la transformación de
+cada servicio, y que el listado filtrado se vea bien en cada app.
 
 ---
 
