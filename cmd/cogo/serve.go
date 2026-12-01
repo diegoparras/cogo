@@ -69,12 +69,17 @@ func cmdServe(args []string) error {
 	// revocable, with optional expiry and read-only scope. Adds an authorization
 	// path to the gate; the root COGO_MCP_TOKEN / OIDC still bootstraps it.
 	store := tokens.Open(*dir)
-	// El login estándar de MCP, para las apps de chat (COGO_PUBLIC_URL).
-	oauthSrv, err := configurarOAuth(authn, store)
+	// La puerta a las herramientas para las apps de chat (COGO_HERRAMIENTAS_URL).
+	destinoHerramientas, err := direccionHerramientas()
 	if err != nil {
 		return err
 	}
-	authn.SetVerifierConPerfil(verificadorConAudiencia(store, oauthSrv))
+	// El login estándar de MCP, para las apps de chat (COGO_PUBLIC_URL).
+	oauthSrv, err := configurarOAuth(authn, store, destinoHerramientas != nil)
+	if err != nil {
+		return err
+	}
+	authn.SetVerifierPorRuta(verificadorConAudiencia(store, oauthSrv))
 	// La puerta de los modelos, si hay alguna llave de proveedor.
 	puerta, gasto, err := configurarPuerta(*dir, *httpAddr, authn)
 	if err != nil {
@@ -102,6 +107,9 @@ func cmdServe(args []string) error {
 	if puerta != nil {
 		mux.Handle("/gw/", puerta)
 	}
+	if destinoHerramientas != nil {
+		mux.Handle("/herramientas/", puertaHerramientas(destinoHerramientas))
+	}
 	visor := web.New(*dir, today, store)
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
 	visor.UsarRadiografias(opciones.radiografiasEncendidas())
@@ -115,6 +123,9 @@ func cmdServe(args []string) error {
 	visor.UsarPortero(herramientas, pararPortero != nil, portero.OpcionesConfig{
 		DireccionCOGO: direccionParaAgentgateway(""), ArchivoSecreto: ArchivoSecretoDelPortero(vaultAbs), Vault: vaultAbs,
 	})
+	if destinoHerramientas != nil && oauthSrv != nil {
+		visor.UsarHerramientasParaApps(oauthSrv.RecursoHerramientas())
+	}
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
 	if j, err := journalDe(*dir); err == nil {

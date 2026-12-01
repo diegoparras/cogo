@@ -1133,6 +1133,7 @@ async function renderHerramientas(main) {
       const u = r.uso || {};
       box.appendChild(el("p", "gasto-nota", "Últimos 7 días: " + (u.pasa || 0) + " llamadas pasaron · " + (u.frena || 0) + " frenadas · " + ((u.cuarentena || 0) + (u.bloqueada || 0) + (u["sin-permiso"] || 0)) + " rechazadas por cuarentena o permisos."));
     }
+    box.appendChild(bloqueApps(r));
     const hs = r.herramientas || [];
     const esperan = hs.filter(h => h.estado === "cuarentena");
     if (esperan.length) {
@@ -1301,6 +1302,30 @@ function formConvertir(hayModelo, recargar) {
     setTimeout(recargar, 1500);
   });
   f.appendChild(guardar); f.appendChild(msg);
+  return f;
+}
+
+// bloqueApps: cómo conectar una app de chat (ChatGPT, Claude en la web) a las
+// herramientas. Entra con login: la app pide permiso y lo aprobás en COGO.
+function bloqueApps(r) {
+  const f = el("div", "herr-apps");
+  if (!r.url_apps) {
+    if (r.encendido) f.appendChild(el("p", "gasto-nota", "Para que una app de chat (ChatGPT o Claude en la web) use tus herramientas, el servidor necesita COGO_PUBLIC_URL y COGO_HERRAMIENTAS_URL (la dirección interna de agentgateway)."));
+    return f;
+  }
+  f.appendChild(el("div", "herr-apps-t", "Para una app de chat"));
+  f.appendChild(el("p", "gasto-nota", "En ChatGPT o Claude en la web, agregá un conector con esta dirección. Te va a pedir que apruebes la conexión en COGO: esa llave sirve solo para las herramientas, no para tu memoria."));
+  const fila = el("div", "herr-apps-fila");
+  const url = el("code", "herr-apps-url", r.url_apps);
+  const cp = el("button", "mini ghost", "copiar");
+  cp.addEventListener("click", () => {
+    navigator.clipboard.writeText(r.url_apps).then(() => { cp.textContent = "copiado"; setTimeout(() => cp.textContent = "copiar", 1200); }).catch(() => {
+      const rg = document.createRange(); rg.selectNodeContents(url); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    });
+  });
+  fila.appendChild(url); fila.appendChild(cp);
+  f.appendChild(fila);
+  f.appendChild(el("p", "gasto-nota", "Desde un chat, conviene aprobar sobre todo herramientas que leen: cuando una escritura pasa por tu bandeja, la app tiene que repetir exactamente la misma llamada, y no siempre lo hace."));
   return f;
 }
 

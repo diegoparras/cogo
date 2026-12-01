@@ -26,6 +26,11 @@ func challenge(v string) string {
 // mentira que dice volver a https://app.ejemplo/vuelta.
 func armar(t *testing.T) (*httptest.Server, *tokens.Store, string) {
 	t.Helper()
+	return armarCon(t, false)
+}
+
+func armarCon(t *testing.T, herramientas bool) (*httptest.Server, *tokens.Store, string) {
+	t.Helper()
 	var docURL string
 	doc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
@@ -44,9 +49,10 @@ func armar(t *testing.T) (*httptest.Server, *tokens.Store, string) {
 	issuer = ts.URL
 	s := New(Config{
 		Issuer: issuer, Store: store, Hoy: func() string { return "2026-11-30" },
-		EsPersona:  func(r *http.Request) bool { return r.Header.Get("X-Persona") == "si" },
-		Perfiles:   []string{"simple", "completo", "todo"},
-		LectorCIMD: LectorCIMD(true),
+		EsPersona:    func(r *http.Request) bool { return r.Header.Get("X-Persona") == "si" },
+		Perfiles:     []string{"simple", "completo", "todo"},
+		LectorCIMD:   LectorCIMD(true),
+		Herramientas: herramientas,
 	})
 	s.Mount(mux)
 	return ts, store, docURL
@@ -242,4 +248,66 @@ func TestElLectorCIMDNoTocaLaRedInterna(t *testing.T) {
 			t.Errorf("%s no se tiene que poder leer", id)
 		}
 	}
+}
+
+// Con el portero encendido hay dos recursos. Una llave se pide para uno, se
+// emite para ese, se renueva para ese, y el consentimiento dice cuál es.
+func TestRecursoDeHerramientas(t *testing.T) {
+	ts, store, cliente := armar(t)
+	if resp, _ := pedirAutorizacion(t, ts, cliente, url.Values{"resource": {ts.URL + "/herramientas/mcp"}}); resp.StatusCode != http.StatusFound {
+		t.Fatalf("apagado, /herramientas/mcp es otro servidor: %d", resp.StatusCode)
+	}
+
+	ts, store, cliente = armarCon(t, true)
+	var prm map[string]any
+	resp, _ := http.Get(ts.URL + "/.well-known/oauth-protected-resource/herramientas/mcp")
+	json.NewDecoder(resp.Body).Decode(&prm)
+	resp.Body.Close()
+	if prm["resource"] != ts.URL+"/herramientas/mcp" {
+		t.Fatalf("metadatos del recurso de herramientas: %v", prm)
+	}
+	v := url.Values{"resource": {ts.URL + "/herramientas/mcp"}}
+	vUrl := ts.URL + "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {cliente}, "redirect_uri": {"https://app.ejemplo/vuelta"},
+		"code_challenge": {challenge(verifier)}, "code_challenge_method": {"S256"}, "state": {"xyz"}, "resource": v["resource"]}.Encode()
+	r2, _ := sinRedirigir().Get(vUrl)
+	pagina, _ := io.ReadAll(r2.Body)
+	r2.Body.Close()
+	if !strings.Contains(string(pagina), "use tus herramientas") || strings.Contains(string(pagina), `name="perfil"`) {
+		t.Fatal("el consentimiento dice que son las herramientas, sin perfiles de memoria")
+	}
+	_, pedido := pedirAutorizacion(t, ts, cliente, v)
+	code, out := aprobar(t, ts, pedido, "", true)
+	if code != 200 {
+		t.Fatalf("aprobar: %d %v", code, out)
+	}
+	ru, _ := url.Parse(out["redirect"].(string))
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {ru.Query().Get("code")}, "client_id": {cliente},
+		"redirect_uri": {"https://app.ejemplo/vuelta"}, "code_verifier": {verifier}, "resource": {ts.URL + "/mcp"}}
+	if c, _ := canjear(t, ts, form); c != http.StatusBadRequest {
+		t.Fatal("un código de herramientas no se canjea por una llave de la memoria")
+	}
+	_, pedido = pedirAutorizacion(t, ts, cliente, v)
+	_, out = aprobar(t, ts, pedido, "", true)
+	ru, _ = url.Parse(out["redirect"].(string))
+	form.Set("code", ru.Query().Get("code"))
+	form.Set("resource", ts.URL+"/herramientas/mcp")
+	c, tok := canjear(t, ts, form)
+	if c != 200 {
+		t.Fatalf("canje: %d %v", c, tok)
+	}
+	tk, ok := store.Verify(tok["access_token"].(string), "2026-11-30")
+	if !ok || tk.Resource != ts.URL+"/herramientas/mcp" {
+		t.Fatalf("la llave queda atada al recurso de herramientas: %+v", tk)
+	}
+	ren := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok["refresh_token"].(string)}, "client_id": {cliente}, "resource": {ts.URL + "/mcp"}}
+	if c, _ := canjear(t, ts, ren); c != http.StatusBadRequest {
+		t.Fatal("renovar no cambia de recurso")
+	}
+	ren.Del("resource")
+	if c, nueva := canjear(t, ts, ren); c != 200 {
+		t.Fatalf("renovar sin resource conserva el suyo: %d %v", c, nueva)
+	} else if tk, _ := store.Verify(nueva["access_token"].(string), "2026-11-30"); tk.Resource != ts.URL+"/herramientas/mcp" {
+		t.Fatal("y sigue siendo de herramientas")
+	}
+	_ = store
 }

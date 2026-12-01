@@ -352,8 +352,11 @@ func (s Servicio) PuedeUsar(ia string) bool {
 	if len(s.Quienes) == 0 {
 		return true
 	}
+	// Una app que entró por login se llama "ChatGPT (login)": cuenta como
+	// "ChatGPT" en la lista.
+	nombre := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(ia), " (login)"))
 	for _, q := range s.Quienes {
-		if strings.EqualFold(strings.TrimSpace(q), strings.TrimSpace(ia)) {
+		if strings.EqualFold(strings.TrimSpace(q), nombre) || strings.EqualFold(strings.TrimSpace(q), strings.TrimSpace(ia)) {
 			return true
 		}
 	}

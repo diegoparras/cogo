@@ -69,6 +69,10 @@ type Config struct {
 	// protección contra SSRF.
 	LectorCIMD func(clientID string) (*Cliente, error)
 	Now        func() time.Time
+	// Herramientas enciende el segundo recurso: /herramientas/mcp, la puerta
+	// al portero de herramientas (Fase 5). Una llave es para UNO de los dos
+	// recursos: la de la memoria no abre las herramientas, ni al revés.
+	Herramientas bool
 }
 
 // Server es el servidor de autorización.
@@ -80,6 +84,7 @@ type Server struct {
 }
 
 type pedido struct {
+	recurso     string
 	cliente     *Cliente
 	redirectURI string
 	challenge   string
@@ -88,6 +93,7 @@ type pedido struct {
 }
 
 type codigo struct {
+	recurso     string
 	clientID    string
 	redirectURI string
 	challenge   string
@@ -122,6 +128,35 @@ func (s *Server) Desafio() string {
 	return fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, s.MetadatosRecurso(), Scope)
 }
 
+// RecursoHerramientas es la URI canónica de la puerta a las herramientas, o ""
+// si está apagada.
+func (s *Server) RecursoHerramientas() string {
+	if !s.c.Herramientas {
+		return ""
+	}
+	return s.c.Issuer + "/herramientas/mcp"
+}
+
+// DesafioHerramientas es el WWW-Authenticate de un 401 de /herramientas/mcp.
+func (s *Server) DesafioHerramientas() string {
+	if !s.c.Herramientas {
+		return ""
+	}
+	return fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, s.c.Issuer+"/.well-known/oauth-protected-resource/herramientas/mcp", Scope)
+}
+
+// recurso resuelve el resource que pidió el cliente. Sin resource, es la
+// memoria (lo que había antes de las herramientas).
+func (s *Server) recurso(pedido string) (string, bool) {
+	switch {
+	case pedido == "", canonica(pedido) == canonica(s.Resource()):
+		return s.Resource(), true
+	case s.c.Herramientas && canonica(pedido) == canonica(s.RecursoHerramientas()):
+		return s.RecursoHerramientas(), true
+	}
+	return "", false
+}
+
 // Mount registra los metadatos, la autorización y el token. La aprobación va
 // en /api/oauth/aprobar, detrás del gate de auth (necesita saber quién llama).
 func (s *Server) Mount(mux *http.ServeMux) {
@@ -134,6 +169,15 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	})
 	mux.Handle("/.well-known/oauth-protected-resource", prm)
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", prm)
+	if s.c.Herramientas {
+		mux.Handle("/.well-known/oauth-protected-resource/herramientas/mcp", auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+			Resource:               s.RecursoHerramientas(),
+			AuthorizationServers:   []string{s.c.Issuer},
+			ScopesSupported:        []string{Scope},
+			BearerMethodsSupported: []string{"header"},
+			ResourceName:           "COGO · herramientas",
+		}))
+	}
 	mux.HandleFunc("/.well-known/oauth-authorization-server", s.metadatosServidor)
 	mux.HandleFunc("/oauth/authorize", s.autorizar)
 	mux.HandleFunc("/oauth/token", s.token)
@@ -193,7 +237,8 @@ func (s *Server) autorizar(w http.ResponseWriter, r *http.Request) {
 		volver("invalid_request", "PKCE con S256 es obligatorio")
 		return
 	}
-	if res := q.Get("resource"); res != "" && canonica(res) != canonica(s.Resource()) {
+	recurso, ok := s.recurso(q.Get("resource"))
+	if !ok {
 		volver("invalid_target", "esta llave sería para otro servidor")
 		return
 	}
@@ -204,11 +249,12 @@ func (s *Server) autorizar(w http.ResponseWriter, r *http.Request) {
 	id := aleatorio()
 	s.mu.Lock()
 	s.limpiar()
-	s.pedidos[id] = &pedido{cliente: cli, redirectURI: redirectURI, challenge: q.Get("code_challenge"), state: state, vence: s.c.Now().Add(vidaPedido)}
+	s.pedidos[id] = &pedido{recurso: recurso, cliente: cli, redirectURI: redirectURI, challenge: q.Get("code_challenge"), state: state, vence: s.c.Now().Add(vidaPedido)}
 	s.mu.Unlock()
 	paginaConsentimiento(w, datosConsentimiento{
 		Pedido: id, Cliente: cli.Nombre, ClienteHost: host(cli.ID), VueltaHost: host(redirectURI),
 		Perfiles: s.c.Perfiles, Propone: s.c.PerfilPropone,
+		Herramientas: recurso == s.RecursoHerramientas() && recurso != "",
 	})
 }
 
@@ -243,13 +289,17 @@ func (s *Server) aprobar(w http.ResponseWriter, r *http.Request) {
 		escribirJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": s.urlVuelta(p.redirectURI, url.Values{"error": {"access_denied"}, "error_description": {"la persona no lo permitió"}, "state": {p.state}})})
 		return
 	}
-	if !s.perfilValido(in.Perfil) {
+	// Una llave de herramientas no abre la memoria: el perfil de tools no
+	// aplica y se fija el más chico, por si acaso.
+	if p.recurso != s.Resource() {
+		in.Perfil = "simple"
+	} else if !s.perfilValido(in.Perfil) {
 		escribirJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "perfil desconocido"})
 		return
 	}
 	code := aleatorio()
 	s.mu.Lock()
-	s.codigos[hash(code)] = &codigo{clientID: p.cliente.ID, redirectURI: p.redirectURI, challenge: p.challenge,
+	s.codigos[hash(code)] = &codigo{recurso: p.recurso, clientID: p.cliente.ID, redirectURI: p.redirectURI, challenge: p.challenge,
 		perfil: in.Perfil, etiqueta: p.cliente.Nombre + " (login)", vence: s.c.Now().Add(vidaCodigo)}
 	s.mu.Unlock()
 	escribirJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": s.urlVuelta(p.redirectURI, url.Values{"code": {code}, "state": {p.state}})})
@@ -272,15 +322,22 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	if res := f.Get("resource"); res != "" && canonica(res) != canonica(s.Resource()) {
-		errorToken(w, http.StatusBadRequest, "invalid_target", "esta llave sería para otro servidor")
-		return
+	// El resource, si viene, tiene que ser uno de los nuestros. Si no viene,
+	// la llave conserva el recurso para el que se emitió.
+	pedido := ""
+	if res := f.Get("resource"); res != "" {
+		rec, ok := s.recurso(res)
+		if !ok {
+			errorToken(w, http.StatusBadRequest, "invalid_target", "esta llave sería para otro servidor")
+			return
+		}
+		pedido = rec
 	}
 	switch f.Get("grant_type") {
 	case "authorization_code":
-		s.canjear(w, f)
+		s.canjear(w, f, pedido)
 	case "refresh_token":
-		p, err := s.c.Store.Renovar(f.Get("refresh_token"), f.Get("client_id"), s.Resource())
+		p, err := s.c.Store.Renovar(f.Get("refresh_token"), f.Get("client_id"), pedido)
 		if err != nil {
 			errorToken(w, http.StatusBadRequest, "invalid_grant", err.Error())
 			return
@@ -291,7 +348,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) canjear(w http.ResponseWriter, f url.Values) {
+func (s *Server) canjear(w http.ResponseWriter, f url.Values, pedido string) {
 	h := hash(f.Get("code"))
 	s.mu.Lock()
 	c, ok := s.codigos[h]
@@ -306,8 +363,10 @@ func (s *Server) canjear(w http.ResponseWriter, f url.Values) {
 		errorToken(w, http.StatusBadRequest, "invalid_grant", "redirect_uri distinto al de la autorización")
 	case !verificaPKCE(f.Get("code_verifier"), c.challenge):
 		errorToken(w, http.StatusBadRequest, "invalid_grant", "PKCE no coincide")
+	case pedido != "" && pedido != c.recurso:
+		errorToken(w, http.StatusBadRequest, "invalid_target", "el código es para otro recurso")
 	default:
-		p, err := s.c.Store.OtorgarOAuth(c.etiqueta, c.clientID, s.Resource(), c.perfil, s.c.Hoy())
+		p, err := s.c.Store.OtorgarOAuth(c.etiqueta, c.clientID, c.recurso, c.perfil, s.c.Hoy())
 		if err != nil {
 			errorToken(w, http.StatusInternalServerError, "server_error", "no se pudo guardar el permiso")
 			return

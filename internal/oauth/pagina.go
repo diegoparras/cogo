@@ -17,6 +17,8 @@ type datosConsentimiento struct {
 	VueltaHost  string
 	Perfiles    []string
 	Propone     string
+	// Herramientas: la conexión es al portero de herramientas, no a la memoria.
+	Herramientas bool
 }
 
 var nombresPerfil = map[string]string{
@@ -56,12 +58,14 @@ button.no{background:transparent;color:var(--text);border-color:var(--border)}
 </style></head><body>
 <main class="c">
 <img class="logo" src="/cogo.svg" alt="COGO">
-<h1>¿Dejás que {{.Cliente}} use COGO?</h1>
+{{if .Herramientas}}<h1>¿Dejás que {{.Cliente}} use tus herramientas?</h1>
+<p>Va a poder usar las herramientas que aprobaste en COGO (GitHub, n8n, tus APIs). Leer pasa; cada escritura pasa por el freno de COGO y, si hace falta, por tu bandeja. No ve tu memoria con esta conexión.</p>
+{{else}}<h1>¿Dejás que {{.Cliente}} use COGO?</h1>
 <p>Va a poder leer lo que tu proyecto sabe y contar lo que descubra. COGO decide el color de cada cosa: la aplicación no.</p>
-<div class="dato">Aplicación: <b>{{.ClienteHost}}</b> · vuelve a: <b>{{.VueltaHost}}</b></div>
-<div>
+{{end}}<div class="dato">Aplicación: <b>{{.ClienteHost}}</b> · vuelve a: <b>{{.VueltaHost}}</b></div>
+{{if not .Herramientas}}<div>
 {{range .Perfiles}}<label><input type="radio" name="perfil" value="{{.}}"{{if eq . $.Propone}} checked{{end}}> {{nombrePerfil .}}</label>
-{{end}}</div>
+{{end}}</div>{{end}}
 <div id="llave" class="oculto"><p>Para aprobar tenés que ser vos: pegá la llave raíz de COGO.</p><input type="password" id="raiz" placeholder="llave raíz"></div>
 <div class="msg" id="msg"></div>
 <div class="botones"><button class="no" id="no">No permitir</button><button id="si">Permitir</button></div>

@@ -91,6 +91,9 @@ type Server struct {
 	herramientas     *portero.Catalogo
 	porteroEncendido bool
 	porteroOpciones  portero.OpcionesConfig
+	// porteroApps es la dirección pública de las herramientas para las apps
+	// de chat que entran con login ("" = apagada).
+	porteroApps string
 
 	mu       sync.RWMutex
 	provider llm.Provider

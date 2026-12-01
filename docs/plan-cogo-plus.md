@@ -124,7 +124,9 @@ para la misma llamada, una vez). Hay permisos por IA. COGO pone las llaves y
 saca el token de la IA. La pestaña **Herramientas** conecta, aprueba, convierte
 APIs (con borrador del modelo) y arma la configuración de agentgateway, que
 valida contra su esquema oficial.
+Las apps de chat entran con login por `https://tu-dominio/herramientas/mcp`:
+COGO es la única puerta pública, con una llave que sirve solo para las
+herramientas, y agentgateway queda adentro de la red.
 *Pendiente:* probarlo con agentgateway corriendo (no se pudo ejecutar su
-binario en esta sesión) y con GitHub, n8n y una API real desde dos IAs. Las
-apps de chat que entran por OAuth necesitarían que el portero publique los
-metadatos de login de COGO; por ahora, el portero es para clientes con token.
+binario en esta sesión) y con GitHub, n8n y una API real desde dos IAs, una de
+ellas por login (ChatGPT web).

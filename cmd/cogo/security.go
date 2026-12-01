@@ -155,6 +155,11 @@ func blockedForReadOnly(path, method string) bool {
 	case "/api/preview", "/api/guard", "/api/xray", "/api/pack":
 		return false // analizan o previsualizan; no escriben
 	}
+	// Las herramientas: el portero sabe qué llamada lee y cuál escribe, y a un
+	// token de solo lectura le deja pasar solo las que leen.
+	if strings.HasPrefix(path, "/herramientas/") {
+		return false
+	}
 	return true
 }
 

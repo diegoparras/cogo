@@ -171,6 +171,10 @@ main.radiografia .viewhead .vh-eyebrow { color: var(--radio); }
 
 /* ---- contradicciones persistidas (pestaña Revisión) ---- */
 .herr { display: flex; flex-direction: column; gap: 10px; }
+.herr-apps { display: flex; flex-direction: column; gap: 6px; }
+.herr-apps-t { font-weight: 600; font-size: 14px; }
+.herr-apps-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.herr-apps-url { font-family: var(--mono); font-size: 13px; padding: 6px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; word-break: break-all; min-width: 0; }
 .herr-nombre { font-family: var(--mono); font-size: 13px; font-weight: 600; }
 .herr-cambio { font-size: 11px; color: var(--err); font-weight: 600; }
 .herr-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }

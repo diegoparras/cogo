@@ -52,11 +52,11 @@ func TestUnaAppDeChatEntraPorElLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := configurarOAuth(authn, store)
+	o, err := configurarOAuth(authn, store, false)
 	if err != nil || o == nil {
 		t.Fatalf("el login se enciende: %v", err)
 	}
-	authn.SetVerifierConPerfil(verificadorConAudiencia(store, o))
+	authn.SetVerifierPorRuta(verificadorConAudiencia(store, o))
 	d := nuevasDeps(dir)
 	srv := newMCPServerDeps(d, opcionesMCP{})
 	mux := http.NewServeMux()
@@ -156,7 +156,7 @@ func TestLoginSinAuthNoArranca(t *testing.T) {
 	t.Setenv("COGO_MCP_TOKEN", "")
 	t.Setenv("AUTH_MODE", "")
 	authn, _ := auth.FromEnv(context.Background())
-	if _, err := configurarOAuth(authn, tokens.Open(t.TempDir())); err == nil {
+	if _, err := configurarOAuth(authn, tokens.Open(t.TempDir()), false); err == nil {
 		t.Fatal("sin auth no hay persona que apruebe: el login no se enciende")
 	}
 	for _, u := range []string{"http://cogo.ejemplo.com", "https://cogo.ejemplo.com/algo", "ftp://x"} {

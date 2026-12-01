@@ -224,6 +224,7 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | `COGO_GW_ANTHROPIC_KEY` · `_OPENAI_KEY` · `_XAI_KEY` · `_OPENROUTER_KEY` | — | llaves de proveedor: encienden la **puerta de los modelos** (ver §10c). Viven solo en el servidor. `COGO_GW_<NOMBRE>_URL` cambia la dirección. |
 | `COGO_GW_OLLAMA_URL` | — | Ollama por la puerta (no pide llave), p. ej. `http://ollama:11434`. |
 | `COGO_PORTERO_ADDR` | — | dirección gRPC donde agentgateway le pregunta a COGO antes de cada herramienta (p. ej. `127.0.0.1:9100`). Prende el **portero de herramientas** (ver §10e). Necesita auth. |
+| `COGO_HERRAMIENTAS_URL` | — | cómo llega COGO a agentgateway (p. ej. `http://agentgateway:3000`). Abre `https://tu-dominio/herramientas/mcp`: la puerta pública a las herramientas, con login para las apps de chat. Necesita `COGO_PORTERO_ADDR`. |
 | `COGO_PORTERO_HOST` | `COGO_PORTERO_ADDR` | cómo llega agentgateway a COGO, si no es la misma dirección donde escucha (en Docker: `cogo:9100`). |
 | `COGO_PORTERO_SECRET` | generado | secreto compartido con agentgateway (24+ caracteres). Si no está, COGO genera uno en `.cogo/portero.secret`. |
 | `COGO_PORTERO_<SERVICIO>_KEY` | — | la llave de cada herramienta (p. ej. `COGO_PORTERO_GITHUB_KEY`). COGO la pone solo en los pedidos que deja pasar. |
@@ -544,8 +545,24 @@ cada llamada el portero le pregunta a COGO; COGO contesta con la misma regla que
    una API (abajo).
 3. `cogo portero config -vault /vault > agentgateway.yaml` (o «Ver la
    configuración» en el visor), y arrancá agentgateway con ese archivo.
-4. Tus IAs se conectan a agentgateway (`http://…:3000/mcp`) con **su token de
-   COGO**, igual que a COGO.
+4. Tus IAs se conectan con **su token de COGO**. Lo recomendado es que entren
+   por COGO: con `COGO_HERRAMIENTAS_URL` apuntando a agentgateway, la dirección
+   es `https://tu-dominio/herramientas/mcp` y agentgateway no queda expuesto. Si
+   no, a agentgateway directo (`http://…:3000/mcp`).
+
+**Las apps de chat (ChatGPT, Claude en la web).** Entran con login, como a la
+memoria (§10b), pero a `https://tu-dominio/herramientas/mcp`. Hace falta
+`COGO_PUBLIC_URL` y `COGO_HERRAMIENTAS_URL`. La app pide permiso, vos lo
+aprobás en COGO, y la llave que recibe sirve **solo para las herramientas**: no
+abre tu memoria, y una llave de la memoria no abre las herramientas. COGO la
+verifica dos veces: en la puerta y en cada llamada, cuando agentgateway le
+pregunta. En **Permisos por IA**, la app se llama como su nombre («ChatGPT»).
+Desde un chat, conviene aprobar sobre todo herramientas que leen: una escritura
+que pasa por tu bandeja necesita que la app repita exactamente la misma
+llamada, y un chat no siempre lo hace.
+
+**Tokens de solo lectura.** Usan las herramientas que leen; las que escriben,
+nunca.
 
 **Con Docker** (COGO y agentgateway en el mismo `docker-compose.yml`):
 
@@ -558,6 +575,8 @@ services:
       COGO_MCP_TOKEN: ${COGO_MCP_TOKEN}
       COGO_PORTERO_ADDR: 0.0.0.0:9100     # escucha dentro de la red de Docker
       COGO_PORTERO_HOST: cogo:9100        # así lo encuentra agentgateway
+      COGO_HERRAMIENTAS_URL: http://agentgateway:3000   # así lo encuentra COGO
+      COGO_PUBLIC_URL: https://tu-dominio # para el login de las apps de chat
       COGO_PORTERO_GITHUB_KEY: ${GITHUB_TOKEN}
     volumes:
       - cogo-vault:/vault
@@ -565,7 +584,7 @@ services:
   agentgateway:
     image: cr.agentgateway.dev/agentgateway:v1.8.0
     command: ["-f", "/portero/agentgateway.yaml"]
-    ports: ["3000:3000"]                  # acá se conectan tus IAs
+    # Sin ports: tus IAs entran por COGO (https://tu-dominio/herramientas/mcp).
     volumes:
       - portero:/portero:ro
     depends_on: [cogo]

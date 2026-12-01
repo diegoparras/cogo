@@ -38,7 +38,7 @@ type Servidor struct {
 	Cat *Catalogo
 	// Identificar verifica el encabezado Authorization que mandó la IA al
 	// portero (su token de COGO) y devuelve quién es.
-	Identificar func(authorization string) (quien string, ok bool)
+	Identificar func(authorization string) (quien string, soloLectura bool, ok bool)
 	// Autorizar aplica la regla de `authorize` a una acción con herramienta:
 	// clase, respaldo, permisos de la bandeja. Solo se llama para lo que no es
 	// informativo.
@@ -158,9 +158,9 @@ func pasa(hm *extmcp.HeaderMutation, md *structpb.Struct) *extmcp.McpRequestResu
 // CheckRequest decide antes de que el pedido llegue a la herramienta.
 func (s *Servidor) CheckRequest(ctx context.Context, req *extmcp.McpRequest) (*extmcp.McpRequestResult, error) {
 	ahora := s.Ahora().UTC()
-	quien, ok := "", false
+	quien, soloLectura, ok := "", false, false
 	if s.Identificar != nil {
-		quien, ok = s.Identificar(encabezado(req.GetHeaders(), "authorization"))
+		quien, soloLectura, ok = s.Identificar(encabezado(req.GetHeaders(), "authorization"))
 	}
 	if !ok {
 		return negar(extmcp.AuthorizationError_PERMISSION_DENIED,
@@ -209,7 +209,13 @@ func (s *Servidor) CheckRequest(ctx context.Context, req *extmcp.McpRequest) (*e
 		return negar(extmcp.AuthorizationError_PERMISSION_DENIED, fmt.Sprintf("COGO: %s is not allowed to use %s. The person decides which AIs use each service.", nombreDeIA(quien), servicio)), nil
 	}
 	l.Clase = h.Clase
-	if clase, _ := accion.Valida(h.Clase); clase != accion.Informativa {
+	clase, _ := accion.Valida(h.Clase)
+	if soloLectura && clase != accion.Informativa {
+		l.Decision = "sin-permiso"
+		s.anotar(l)
+		return negar(extmcp.AuthorizationError_PERMISSION_DENIED, fmt.Sprintf("COGO: your token is read-only, and %s of %s writes.", p.Name, servicio)), nil
+	}
+	if clase != accion.Informativa {
 		if s.Autorizar == nil {
 			l.Decision = "frena"
 			s.anotar(l)

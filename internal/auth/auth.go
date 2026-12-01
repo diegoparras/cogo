@@ -49,6 +49,10 @@ type Auth struct {
 	// desafio es el WWW-Authenticate de un 401 del /mcp cuando el login
 	// estándar de MCP está encendido ("" = apagado).
 	desafio string
+	// verifyRuta es verify sabiendo la ruta del pedido (ver SetVerifierPorRuta);
+	// desafioHerramientas, el WWW-Authenticate de un 401 de /herramientas/.
+	verifyRuta          func(secret, ruta string) (label string, readOnly bool, perfil string, ok bool)
+	desafioHerramientas string
 
 	mu    sync.Mutex
 	flows map[string]flow // login state -> PKCE verifier + nonce
@@ -70,7 +74,19 @@ func (a *Auth) SetDesafio(h string) { a.desafio = h }
 // perfil de cada token: qué tools ve esa conexión ("" = el del servidor).
 func (a *Auth) SetVerifierConPerfil(f func(secret string) (label string, readOnly bool, perfil string, ok bool)) {
 	a.verify = f
+	a.verifyRuta = nil
 }
+
+// SetVerifierPorRuta es SetVerifierConPerfil sabiendo a qué ruta va el pedido:
+// una llave emitida por login es para un recurso (la memoria o las
+// herramientas) y no abre el otro.
+func (a *Auth) SetVerifierPorRuta(f func(secret, ruta string) (label string, readOnly bool, perfil string, ok bool)) {
+	a.verifyRuta = f
+	a.verify = func(s string) (string, bool, string, bool) { return f(s, "/mcp") }
+}
+
+// SetDesafioHerramientas es el WWW-Authenticate de un 401 de /herramientas/.
+func (a *Auth) SetDesafioHerramientas(h string) { a.desafioHerramientas = h }
 
 // ctxKey carries per-request auth facts (scope, caller) to downstream middleware.
 type ctxKey int
@@ -236,6 +252,9 @@ func (a *Auth) Gate(next http.Handler) http.Handler {
 				if a.desafio != "" && r.URL.Path == "/mcp" {
 					w.Header().Set("WWW-Authenticate", a.desafio)
 				}
+				if a.desafioHerramientas != "" && strings.HasPrefix(r.URL.Path, "/herramientas/") {
+					w.Header().Set("WWW-Authenticate", a.desafioHerramientas)
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -270,7 +289,11 @@ func (a *Auth) grant(r *http.Request) (caller string, readOnly bool, perfil stri
 	if a.token != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(a.token)) == 1 {
 		return "root", false, "", true
 	}
-	if a.verify != nil {
+	if a.verifyRuta != nil {
+		if label, ro, p, matched := a.verifyRuta(bearer, r.URL.Path); matched {
+			return "token:" + label, ro, p, true
+		}
+	} else if a.verify != nil {
 		if label, ro, p, matched := a.verify(bearer); matched {
 			return "token:" + label, ro, p, true
 		}
@@ -282,16 +305,18 @@ func (a *Auth) grant(r *http.Request) (caller string, readOnly bool, perfil stri
 // el portero de herramientas lo reenvía dentro de su consulta gRPC. Es el mismo
 // criterio que el gate (la raíz o un token emitido); una sesión de navegador no
 // cuenta, porque no viaja en ese encabezado.
-func (a *Auth) Identificar(authorization string) (caller string, ok bool) {
+func (a *Auth) Identificar(authorization string) (caller string, readOnly bool, ok bool) {
 	if !a.enabled {
-		return "", false
+		return "", false, false
 	}
-	r, _ := http.NewRequest(http.MethodGet, "/mcp", nil)
+	// El portero es la puerta a las herramientas: una llave de login vale acá
+	// solo si se emitió para ellas.
+	r, _ := http.NewRequest(http.MethodGet, "/herramientas/mcp", nil)
 	r.Header.Set("Authorization", authorization)
 	// El pedido armado no lleva cookie: si el modo es federado, no hay sesión
 	// que encontrar, y solo cuenta el token.
-	caller, _, _, ok = a.grant(r)
-	return caller, ok
+	caller, readOnly, _, ok = a.grant(r)
+	return caller, readOnly, ok
 }
 
 // authorized is the boolean form (used by /auth/me).
@@ -313,7 +338,7 @@ func (a *Auth) bearer(r *http.Request) string {
 }
 
 func protected(path string) bool {
-	return strings.HasPrefix(path, "/api/") || path == "/mcp" || strings.HasPrefix(path, "/gw/")
+	return strings.HasPrefix(path, "/api/") || path == "/mcp" || strings.HasPrefix(path, "/gw/") || strings.HasPrefix(path, "/herramientas/")
 }
 
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {

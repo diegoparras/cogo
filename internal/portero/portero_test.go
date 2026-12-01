@@ -43,14 +43,16 @@ func arrancar(t *testing.T) *entorno {
 	e.srv.Getenv = func(k string) string {
 		return map[string]string{"COGO_PORTERO_GITHUB_KEY": "ghp_llave_real", "COGO_PORTERO_N8N_KEY": "n8n-llave"}[k]
 	}
-	e.srv.Identificar = func(h string) (string, bool) {
+	e.srv.Identificar = func(h string) (string, bool, bool) {
 		switch h {
 		case "Bearer cogo-claude":
-			return "token:Claude Code", true
+			return "token:Claude Code", false, true
 		case "Bearer cogo-chatgpt":
-			return "oauth:ChatGPT", true
+			return "token:ChatGPT (login)", false, true
+		case "Bearer cogo-lectura":
+			return "token:Lector", true, true
 		}
-		return "", false
+		return "", false, false
 	}
 	e.srv.Autorizar = func(_ context.Context, quien, texto, clase string) Resultado {
 		e.vistos = append(e.vistos, texto)
@@ -253,4 +255,20 @@ func contiene(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// Un token de solo lectura usa las herramientas que leen, nunca las que escriben.
+func TestSoloLecturaConHerramientas(t *testing.T) {
+	e := arrancar(t)
+	listar(t, e, []string{"github"}, listaGithub)
+	e.cat.Decidir("github", "get_file_contents", Aprobada, "user:diego", time.Now())
+	e.cat.Decidir("github", "create_issue", Aprobada, "user:diego", time.Now())
+	e.autorizar = func(string, string, string) Resultado { return Resultado{Pasa: true} }
+	if r, _ := e.cli.CheckRequest(ctxPortero(), llamada("cogo-lectura", "github", "get_file_contents", `{}`)); r.GetPass() == nil {
+		t.Fatal("leer, sí")
+	}
+	r, _ := e.cli.CheckRequest(ctxPortero(), llamada("cogo-lectura", "github", "create_issue", `{}`))
+	if !strings.Contains(r.GetError().GetReason(), "read-only") || len(e.vistos) != 0 {
+		t.Fatalf("escribir, no (ni siquiera llega a authorize): %+v", r)
+	}
 }

@@ -27,6 +27,10 @@ func (s *Server) UsarPortero(cat *portero.Catalogo, encendido bool, o portero.Op
 	s.herramientas, s.porteroEncendido, s.porteroOpciones = cat, encendido, o
 }
 
+// UsarHerramientasParaApps dice la dirección pública de las herramientas para
+// las apps de chat (https://tu-dominio/herramientas/mcp).
+func (s *Server) UsarHerramientasParaApps(url string) { s.porteroApps = url }
+
 func (s *Server) catalogo() *portero.Catalogo {
 	if s.herramientas == nil {
 		s.herramientas = portero.Abrir(s.dir) // tests y procesos sin portero
@@ -58,7 +62,7 @@ func (s *Server) handlePortero(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"ok": true, "encendido": s.porteroEncendido, "direccion": s.porteroOpciones.DireccionCOGO,
 		"servicios": svs, "herramientas": cat.Herramientas(), "pendientes": cat.Pendientes(), "uso": uso,
-		"modelo": s.provider != nil && s.provider.Available(),
+		"modelo": s.provider != nil && s.provider.Available(), "url_apps": s.porteroApps,
 	})
 }
 

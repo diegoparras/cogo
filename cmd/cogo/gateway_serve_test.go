@@ -37,7 +37,7 @@ func TestLaPuertaPideTokenYMide(t *testing.T) {
 	store := tokens.Open(dir)
 	tok, _, _ := store.Create("Claude Code", "", false, "2026-11-30")
 	authn, _ := auth.FromEnv(context.Background())
-	authn.SetVerifierConPerfil(verificadorConAudiencia(store, nil))
+	authn.SetVerifierPorRuta(verificadorConAudiencia(store, nil))
 	puerta, alm, err := configurarPuerta(dir, "127.0.0.1:0", authn)
 	if err != nil || puerta == nil {
 		t.Fatalf("la puerta se enciende con una llave de proveedor: %v", err)

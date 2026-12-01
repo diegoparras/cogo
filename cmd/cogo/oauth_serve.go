@@ -21,7 +21,7 @@ import (
 // federada): aprobar una conexión es de una persona, y sin auth no hay quién.
 
 // configurarOAuth arma el servidor de autorización, o nil si está apagado.
-func configurarOAuth(authn *auth.Auth, store *tokens.Store) (*oauth.Server, error) {
+func configurarOAuth(authn *auth.Auth, store *tokens.Store, herramientas bool) (*oauth.Server, error) {
 	publica := strings.TrimRight(strings.TrimSpace(os.Getenv("COGO_PUBLIC_URL")), "/")
 	if publica == "" {
 		return nil, nil
@@ -47,8 +47,10 @@ func configurarOAuth(authn *auth.Auth, store *tokens.Store) (*oauth.Server, erro
 		Perfiles:      []string{PerfilSimple, PerfilCompleto, PerfilTodo},
 		PerfilPropone: PerfilSimple, // a un chat le alcanzan las cinco puertas
 		LectorCIMD:    lector,
+		Herramientas:  herramientas,
 	})
 	authn.SetDesafio(s.Desafio())
+	authn.SetDesafioHerramientas(s.DesafioHerramientas())
 	return s, nil
 }
 
@@ -74,14 +76,26 @@ func validarURLPublica(u string) error {
 // verificadorConAudiencia es el verificador de llaves del gate: una llave
 // emitida a mano vale como siempre; una del login vale solo si se emitió para
 // este /mcp (RFC 8707: COGO no acepta llaves de otra audiencia).
-func verificadorConAudiencia(store *tokens.Store, o *oauth.Server) func(string) (string, bool, string, bool) {
-	return func(secret string) (string, bool, string, bool) {
+//
+// Con las herramientas encendidas hay dos audiencias: una llave de login para
+// la memoria no abre /herramientas/, y una para las herramientas solo abre eso.
+func verificadorConAudiencia(store *tokens.Store, o *oauth.Server) func(secret, ruta string) (string, bool, string, bool) {
+	return func(secret, ruta string) (string, bool, string, bool) {
 		t, ok := store.Verify(secret, today().String())
 		if !ok {
 			return "", false, "", false
 		}
-		if t.Kind == tokens.KindOAuth && (o == nil || t.Resource != o.Resource()) {
-			return "", false, "", false
+		if t.Kind == tokens.KindOAuth {
+			esperado := ""
+			if o != nil {
+				esperado = o.Resource()
+				if strings.HasPrefix(ruta, "/herramientas/") {
+					esperado = o.RecursoHerramientas()
+				}
+			}
+			if esperado == "" || t.Resource != esperado {
+				return "", false, "", false
+			}
 		}
 		return t.Label, t.ReadOnly, t.Profile, true
 	}
