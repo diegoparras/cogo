@@ -216,6 +216,30 @@ mismo tiempo, cada uno creyendo que es el único.
 Todos los juicios entran como techos, votos que solo endurecen, o candidatos
 que una persona confirma. Ninguno sube un color. Ver manual §27b.
 
+## La puerta · gastar menos, con prueba
+
+| parámetro | default | qué hace |
+|---|---|---|
+| `puerta.cache` | apagado | marca el caché en los pedidos a Anthropic que no lo marcaron (apagado · experimento · encendido) |
+| `puerta.ruteo` | apagado | manda lo simple a un modelo más barato según `.cogo/ruteo.json` (apagado · experimento · encendido) |
+| `puerta.ruteo_confianza` | 80 % | seguridad mínima del juez para mandar al barato |
+| `puerta.juez` | auto | quién decide si un pedido es simple: Jev o el modelo de `COGO_LLM_*` |
+
+En **experimento**, la mitad de los pedidos va con la mejora y la otra mitad
+sin ella; la pestaña Gasto compara las dos mitades y no opina con menos de 30
+pedidos por grupo. Ver deploy §10c.
+
+## Consenso · una segunda opinión antes de lo irreversible
+
+| parámetro | default | qué hace |
+|---|---|---|
+| `consenso.activo` | apagado | antes de autorizar algo irreversible, pregunta a otros modelos si ven una razón concreta para no hacerlo |
+| `consenso.modelos` | vacío | a quién: `proveedor:modelo` separados por coma (hasta tres), con proveedores encendidos en la puerta |
+
+Solo puede **frenar**: corre cuando COGO ya autorizaría, y una objeción pasa la
+decisión a la persona. Si todos coinciden, nada cambia, porque el acuerdo entre
+modelos no prueba nada. Si el texto tiene un secreto, no se consulta a nadie.
+
 ## Sello · probar que es el mismo registro
 
 | parámetro | default | qué hace |

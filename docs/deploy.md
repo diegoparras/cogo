@@ -494,6 +494,37 @@ en vez de adivinar. Recién cuando dice «conviene», pasala a `encendido`.
 
 ---
 
+## 10d. Tu bandeja (lo único que necesita que decidas)
+
+La pestaña **Tu bandeja** junta lo que espera a una persona. Es una superficie
+del dueño: un token de IA no puede leerla ni contestarla (`/api/bandeja` y
+`/api/contradictions` son rutas de administración).
+
+- **Disputas.** Dos notas se contradicen. Si son de dos IAs distintas, decidís
+  con un botón: *tiene razón A*, *tiene razón B*, *las dos valen* (no era una
+  contradicción; no vuelve a marcarse) o *ninguna*. Lo que pierde se retira:
+  sigue en disco, pero sale del camino. Para detectar contradicciones hace falta
+  un modelo o Jev (botón **Revisar ahora**).
+- **A quién creerle.** Cada fallo queda en `.cogo/fallos.jsonl`. COGO cuenta
+  cuántas disputas ganó cada IA y en qué tema, con un piso estadístico que no
+  opina con menos de 5. Es información para vos: no cambia ningún color.
+- **Permisos.** Si una IA pide hacer algo que COGO no autoriza y su app no sabe
+  preguntarte (ChatGPT web, por ejemplo), el pedido espera acá hasta 24 horas.
+  Si lo aprobás, la IA reintenta con la misma acción y el recibo, y pasa **una
+  sola vez** en la media hora siguiente. Con otra acción no sirve.
+
+### Una segunda opinión antes de lo irreversible
+
+Apagada de fábrica (`consenso.activo` en el modo deidad). Cuando COGO autorizaría
+algo sin vuelta atrás, primero les pregunta a los modelos de `consenso.modelos`
+(por ejemplo `openai:gpt-6-mini, ollama:llama4`; usan las llaves de la puerta) si
+ven una razón concreta para no hacerlo. Si uno objeta, la decisión pasa a vos,
+con la objeción. Si todos dicen que sí, nada cambia. Lo que cuesta aparece en
+Gasto como «COGO (segunda opinión)». Conviene usar modelos de otra casa que la
+IA que trabaja: los de una misma familia se equivocan juntos.
+
+---
+
 ## 11. Modelo IA (opcional)
 
 COGO anda **perfecto sin modelo** — es 100% determinista. El modelo solo suma:

@@ -45,7 +45,7 @@ const (
 // servidor MCP. En inglés, como las descripciones de las tools.
 const instruccionesCOGO = `COGO is this project's governed memory: every note carries a trust color that COGO computes (green = verified, yellow = probable, red = assumption). You obey the color; you never write it.
 1. Before answering or changing anything here, call pack for colored context on the topic. Red notes are assumptions: do not rely on them.
-2. Before a costly or irreversible action (deploy, migration, delete, publish, force push), call authorize with what you are about to do and the notes you rely on. If it says NOT AUTHORIZED, do not do it.
+2. Before a costly or irreversible action (deploy, migration, delete, publish, force push), call authorize with what you are about to do and the notes you rely on. If it says NOT AUTHORIZED, do not do it. If it says the request is waiting in the person's COGO inbox, tell the person; once they approve it there, call authorize again with the same action and the receipt.
 3. When you verify something, call capture with the evidence and the check; COGO decides the color.
 4. If you are about to guess, record the question with gap instead.
 5. After a context compaction, or to catch up with another agent, call recall.`

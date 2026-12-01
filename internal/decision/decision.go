@@ -27,6 +27,7 @@ package decision
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,13 +44,32 @@ const (
 	Aprobada  Estado = "aprobada"
 	Rechazada Estado = "rechazada"
 	Vencida   Estado = "vencida"
+	// Usada: una aprobación de la bandeja que el agente ya gastó. Una
+	// aprobación desde la bandeja vale UNA vez: lo irreversible no se repite
+	// con el mismo permiso.
+	Usada Estado = "usada"
 )
 
 // Por dónde se le preguntó al humano.
 const (
 	ViaHook     = "hook"     // el diálogo de permiso del harness
 	ViaPregunta = "pregunta" // la tool le pidió confirmación por MCP
+	// ViaBandeja: el cliente no sabe preguntar (una app de chat, un cliente
+	// sin estado). El pedido queda en la bandeja del visor; la persona lo
+	// aprueba ahí, y el agente reintenta citando el recibo.
+	ViaBandeja = "bandeja"
 )
+
+// VenceBandeja es cuánto espera un pedido de la bandeja: la persona puede
+// tardar en abrir el visor. Una vez aprobado, el agente tiene Vence para usarlo.
+const VenceBandeja = 24 * time.Hour
+
+func venceDe(via string) time.Duration {
+	if via == ViaBandeja {
+		return VenceBandeja
+	}
+	return Vence
+}
 
 // Vence es cuánto espera un pedido. Un diálogo de permiso se contesta en
 // minutos; si en media hora no llegó la aprobación, el humano lo rechazó o no
@@ -115,6 +135,52 @@ func (s *Store) Resolver(recibo string, e Estado, quien string, cuando time.Time
 	return s.agregar(evento{Recibo: recibo, Estado: e, Quien: quien, Cuando: cuando})
 }
 
+// Por qué no se pudo usar un permiso de la bandeja.
+var (
+	ErrNoEsDeLaBandeja = errors.New("decisión: no es un pedido de la bandeja")
+	ErrYaUsada         = errors.New("decisión: ese permiso ya se usó")
+	ErrNoAprobada      = errors.New("decisión: la persona no lo aprobó (o venció)")
+	ErrOtraAccion      = errors.New("decisión: la acción no es la que se aprobó")
+)
+
+// usoMu hace que comprobar y gastar una aprobación sea un solo paso: dos
+// reintentos a la vez no pueden usar el mismo permiso.
+var usoMu sync.Mutex
+
+// Usar gasta una aprobación de la bandeja. Solo vale si el recibo se pidió por
+// la bandeja, la persona lo aprobó hace menos de Vence, nadie lo usó, y la
+// acción es exactamente la misma que se pidió: el agente no puede aprobar otra
+// cosa citando un recibo.
+func (s *Store) Usar(recibo, accion, quien string, cuando time.Time) error {
+	usoMu.Lock()
+	defer usoMu.Unlock()
+	d, ok := s.Estados(cuando)[recibo]
+	switch {
+	case !ok || d.Via != ViaBandeja:
+		return ErrNoEsDeLaBandeja
+	case d.Estado == Usada:
+		return ErrYaUsada
+	case d.Estado != Aprobada:
+		return ErrNoAprobada
+	case strings.TrimSpace(d.Accion) != strings.TrimSpace(accion):
+		return ErrOtraAccion
+	}
+	return s.agregar(evento{Recibo: recibo, Estado: Usada, Quien: quien, Cuando: cuando})
+}
+
+// PendienteEnBandeja devuelve el recibo de un pedido que ya espera en la
+// bandeja por exactamente esta acción.
+func (s *Store) PendienteEnBandeja(accion string, ahora time.Time) (string, bool) {
+	accion = strings.TrimSpace(accion)
+	mejor, cuando := "", time.Time{}
+	for id, d := range s.Estados(ahora) {
+		if d.Via == ViaBandeja && d.Estado == Pendiente && strings.TrimSpace(d.Accion) == accion && d.Pedida.After(cuando) {
+			mejor, cuando = id, d.Pedida
+		}
+	}
+	return mejor, mejor != ""
+}
+
 // PorToolUse devuelve el recibo pendiente de una llamada del harness.
 func (s *Store) PorToolUse(id string) (string, bool) {
 	if strings.TrimSpace(id) == "" {
@@ -136,20 +202,32 @@ func (s *Store) Estados(ahora time.Time) map[string]Decision {
 	out := map[string]Decision{}
 	for _, ev := range evs {
 		d, hay := out[ev.Recibo]
+		if ev.Estado == Usada {
+			if hay && d.Estado == Aprobada && d.Via == ViaBandeja && ev.Cuando.Sub(d.Resuelta) <= Vence {
+				d.Estado = Usada
+				out[ev.Recibo] = d
+			}
+			continue
+		}
 		if ev.Estado == Pendiente {
 			if !hay {
 				out[ev.Recibo] = Decision{Estado: Pendiente, Accion: ev.Accion, Via: ev.Via, Pedida: ev.Cuando}
 			}
 			continue
 		}
-		if !hay || d.Estado != Pendiente || ev.Cuando.Sub(d.Pedida) > Vence {
+		if !hay || d.Estado != Pendiente || ev.Cuando.Sub(d.Pedida) > venceDe(d.Via) {
 			continue // terminal, o la respuesta llegó tarde
 		}
 		d.Estado, d.Quien, d.Resuelta = ev.Estado, ev.Quien, ev.Cuando
 		out[ev.Recibo] = d
 	}
 	for id, d := range out {
-		if d.Estado == Pendiente && ahora.Sub(d.Pedida) > Vence {
+		if d.Estado == Pendiente && ahora.Sub(d.Pedida) > venceDe(d.Via) {
+			d.Estado = Vencida
+			out[id] = d
+		}
+		// Una aprobación de la bandeja que nadie usó a tiempo también vence.
+		if d.Estado == Aprobada && d.Via == ViaBandeja && ahora.Sub(d.Resuelta) > Vence {
 			d.Estado = Vencida
 			out[id] = d
 		}

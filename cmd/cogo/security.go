@@ -112,6 +112,10 @@ var rutasDeAdministracion = []string{
 	"/api/gasto",
 	// Importar ejecuciones es fabricar `verified` desde afuera: solo el dueño.
 	"/api/journal",
+	// La bandeja: una IA no falla su propia disputa ni se aprueba su propio
+	// permiso. Y resolver o descartar una contradicción es lo mismo por otra
+	// puerta.
+	"/api/bandeja", "/api/contradictions",
 }
 
 func esRutaDeAdministracion(path string) bool {

@@ -35,6 +35,10 @@ func registrarAuthorize(s *mcp.Server, d *deps) {
 		if len(req.Params.InputResponses) > 0 {
 			return respuestaDeLaPersona(ctx, d, req, in), nil, nil
 		}
+		// La vuelta de la bandeja: la persona aprobó en el visor.
+		if strings.TrimSpace(in.Receipt) != "" {
+			return textResult(usarPermisoDeLaBandeja(ctx, d, in)), nil, nil
+		}
 		v, texto, err := decidirAutorizacion(ctx, d, in)
 		if err != nil {
 			return errResult(err), nil, nil
@@ -53,8 +57,49 @@ func registrarAuthorize(s *mcp.Server, d *deps) {
 				RequestState: id,
 			}, nil, nil
 		}
+		// Y si no sabe preguntar, la decisión espera en la bandeja del visor.
+		if id := reciboDe(texto); !v.Autoriza && id != "" {
+			texto += dejarEnLaBandeja(d, id, in.Action)
+		}
 		return textResult(texto), v, nil
 	})
+}
+
+// dejarEnLaBandeja asienta el pedido para que la persona lo vea en el visor. Si
+// ya había uno esperando por la misma acción, no se apila otro: el agente
+// reintentando no llena la bandeja.
+func dejarEnLaBandeja(d *deps, recibo, accionTexto string) string {
+	dec := decision.Abrir(d.dir)
+	if previo, ok := dec.PendienteEnBandeja(accionTexto, time.Now().UTC()); ok {
+		recibo = previo
+	} else if err := dec.Pedir(decision.Pedido{Recibo: recibo, Accion: accionTexto, Via: decision.ViaBandeja, Cuando: time.Now().UTC()}); err != nil {
+		return ""
+	}
+	return "\n\nThis request is waiting in the person's COGO inbox (receipt " + recibo + "). Tell the person. " +
+		"If they approve it there, call authorize again with the SAME action and receipt: \"" + recibo + "\". The approval works once."
+}
+
+// usarPermisoDeLaBandeja gasta una aprobación de la persona. La acción tiene
+// que ser exactamente la aprobada, y sirve una sola vez.
+func usarPermisoDeLaBandeja(ctx context.Context, d *deps, in authorizeIn) string {
+	recibo := strings.TrimSpace(in.Receipt)
+	quien := auth.CallerCtx(ctx)
+	if err := decision.Abrir(d.dir).Usar(recibo, in.Action, quien, time.Now().UTC()); err != nil {
+		motivo := map[error]string{
+			decision.ErrNoEsDeLaBandeja: "It is not a request waiting in the inbox.",
+			decision.ErrYaUsada:         "That approval was already used: it works once.",
+			decision.ErrNoAprobada:      "The person has not approved it, or the approval expired.",
+			decision.ErrOtraAccion:      "The action is not the one the person approved.",
+		}[err]
+		if motivo == "" {
+			motivo = "It could not be checked."
+		}
+		return fmt.Sprintf("NOT AUTHORIZED — %s\n\nThe receipt %s does not authorize this. %s\n\nDo not proceed. Ask the person to approve it in COGO's inbox, then retry with the same action and receipt.",
+			in.Action, recibo, motivo)
+	}
+	_ = appendLog(d.dir, fmt.Sprintf("authorize %q approved by the person in the inbox, receipt %s, used by %s", in.Action, recibo, quien))
+	return fmt.Sprintf("AUTHORIZED BY THE PERSON — %s\n\nThe person approved it in COGO's inbox. It is on record as their decision, not COGO's, and this approval is now used up: do it once.\n\nreceipt: %s",
+		in.Action, recibo)
 }
 
 const clavePregunta = "cogo_aprobacion"
@@ -271,6 +316,9 @@ func decidirAutorizacion(ctx context.Context, d *deps, in authorizeIn) (accion.V
 	// respaldada sigue siendo un desastre si otro agente la está haciendo
 	// ahora mismo.
 	v = aplicarChoque(ctx, d.dir, v, in.Action)
+	// Y si es irreversible y COGO lo autorizaría, una segunda opinión: solo
+	// puede frenar (ver consenso.go).
+	v, segunda := aplicarConsenso(ctx, d, v, in.Action, vault, in.Notes)
 	// Toda consulta queda registrada, autorice o no. Un control que solo deja
 	// rastro cuando bloquea no sirve para auditar: lo que se quiere poder
 	// reconstruir es en qué se apoyó cada acción, sobre todo las que pasaron.
@@ -281,7 +329,7 @@ func decidirAutorizacion(ctx context.Context, d *deps, in authorizeIn) (accion.V
 	// y obtener una respuesta exacta, no una reconstrucción de memoria.
 	idRecibo := registrarRecibo(ctx, d, in, v, estados, noPertinentes, juicios)
 
-	texto := textoAutorizacion(v)
+	texto := textoAutorizacion(v) + segunda
 	if idRecibo != "" {
 		texto += "\n\nreceipt: " + idRecibo + " — cite it when you report this to the human"
 	}

@@ -803,6 +803,8 @@ async function loadConfig() {
   // La puerta de los modelos: si está encendida, aparece la pestaña Gasto.
   state.puerta = c.puerta || [];
   $$(".tab[data-view=gasto]").forEach(n => n.classList.toggle("hidden", !state.puerta.length));
+  // El número de la bandeja: cuántas cosas esperan una decisión.
+  apiOrError("/api/bandeja").then(r => { if (r.ok) actualizarBadgeBandeja(r); });
   // Guard y Veracidad solo se ven si el servidor las encendió (-perfil todo).
   const radio = !!c.radiografias;
   $$(".tab-group.radiografias, .tab-div").forEach(n => n.classList.toggle("hidden", !radio));
@@ -1068,7 +1070,7 @@ async function renderGasto(main) {
     const caja = el("div", "gasto-scroll"); caja.appendChild(tb); main.appendChild(caja);
   };
   tabla("Por modelo", res.por_modelo, k => k || "(sin modelo)");
-  tabla("Por quién", res.por_quien, k => (k || "local").replace(/^token:/, ""));
+  tabla("Por quién", res.por_quien, k => k === "cogo:consenso" ? "COGO (segunda opinión)" : (k || "local").replace(/^(token|oauth):/, ""));
   renderMejoras(main, res.mejoras || []);
   if (!t.pedidos) main.appendChild(el("div", "empty", "Todavía no pasó ningún pedido por la puerta. Conectá una herramienta desde el asistente o desde Conexiones MCP."));
 }
@@ -3401,8 +3403,15 @@ function renderEditor(main) {
 
 // ---------- revisión (lint) + ajustes ----------
 async function renderLint(main) {
-  viewHead(main, "Suite Escriba · Memoria", "Para revisar", "Enlaces rotos, notas vencidas y —si conectaste un modelo— contradicciones entre notas. Una contradicción pinta esa nota de rojo en todo el visor.");
+  viewHead(main, "Suite Escriba · Memoria", "Tu bandeja", "Solo lo que necesita que decidas: dos IAs que no coinciden, y permisos que una IA te pidió. Lo demás lo resuelve COGO.");
 
+  const bandejaBox = el("div", "bandeja");
+  main.appendChild(bandejaBox);
+  const cargar = () => renderBandejaItems(bandejaBox, cargar);
+  cargar();
+
+  main.appendChild(el("h3", "deidad-h3", "Buscar problemas"));
+  main.appendChild(el("p", "gasto-nota", "Enlaces rotos, notas vencidas y —si conectaste un modelo— contradicciones entre notas. Las contradicciones nuevas aparecen arriba, en la bandeja."));
   const bar = el("div", "viewbar");
   const btn = el("button", null, "Revisar ahora");
   const status = el("span", "lint-status");
@@ -3416,19 +3425,6 @@ async function renderLint(main) {
     hint.appendChild(el("span", null, "."));
     main.appendChild(hint);
   }
-
-  // Contradicciones persistidas (sobreviven al reinicio; se resuelven a mano).
-  const contraBox = el("div", "contra-box");
-  main.appendChild(contraBox);
-  async function loadContras() {
-    const r = await api("/api/contradictions").catch(() => null);
-    contraBox.innerHTML = "";
-    const cs = (r && r.contradictions) || [];
-    if (!cs.length) return;
-    contraBox.appendChild(el("div", "contra-title", cs.length + " contradicción(es) abierta(s) — pintan rojo hasta que las resuelvas"));
-    cs.forEach(c => contraBox.appendChild(contraCard(c, loadContras)));
-  }
-  loadContras();
 
   const out = el("div", "lint-out");
   main.appendChild(out);
@@ -3451,7 +3447,7 @@ async function renderLint(main) {
         row.appendChild(el("span", "lint-msg", is.msg));
         out.appendChild(row);
       });
-      loadContras(); // las contradicciones nuevas se sumaron al store
+      cargar(); // las contradicciones nuevas se sumaron a la bandeja
     } catch (e) {
       status.textContent = "⚠ no se pudo revisar (el modelo tardó o falló). Reintentá.";
     } finally {
@@ -3460,31 +3456,149 @@ async function renderLint(main) {
   });
 }
 
-function contraCard(c, refresh) {
-  const card = el("div", "contra-card");
+// ---------- la bandeja ----------
+// Disputas entre IAs y permisos que esperan a la persona. Cada fallo queda en
+// el historial de a quién creerle; ver internal/fallo.
+async function renderBandejaItems(box, refresh) {
+  const r = await apiOrError("/api/bandeja");
+  box.innerHTML = "";
+  if (!r.ok) { box.appendChild(el("div", "empty", r.error || "No se pudo leer la bandeja.")); return; }
+  actualizarBadgeBandeja(r);
+  const credito = {};
+  (r.credito || []).forEach(c => { credito[c.autor] = c; });
+  const permisos = r.permisos || [], disputas = r.disputas || [];
+  if (!permisos.length && !disputas.length) {
+    const vacio = el("div", "bandeja-vacia");
+    vacio.appendChild(el("div", "bandeja-vacia-t", "No hay nada que decidir."));
+    vacio.appendChild(el("div", "bandeja-vacia-s", "Cuando dos IAs no coincidan, o una te pida permiso para algo grave, va a aparecer acá."));
+    box.appendChild(vacio);
+  }
+  if (permisos.length) {
+    box.appendChild(el("h3", "deidad-h3", permisos.length === 1 ? "Un permiso esperando" : permisos.length + " permisos esperando"));
+    permisos.forEach(p => box.appendChild(permisoCard(p, refresh)));
+  }
+  if (disputas.length) {
+    box.appendChild(el("h3", "deidad-h3", disputas.length === 1 ? "Una disputa" : disputas.length + " disputas"));
+    disputas.forEach(d => box.appendChild(disputaCard(d, credito, refresh)));
+  }
+  renderCredito(box, r);
+}
+
+// haceRato: "hace 5 minutos", "hace 2 horas": un permiso se cuenta en horas.
+function haceRato(iso) {
+  const m = Math.max(0, Math.round((new Date() - new Date(iso)) / 60000));
+  if (m < 1) return "recién";
+  if (m < 60) return "hace " + m + (m === 1 ? " minuto" : " minutos");
+  const h = Math.round(m / 60);
+  if (h < 24) return "hace " + h + (h === 1 ? " hora" : " horas");
+  return haceCuanto(iso);
+}
+
+function actualizarBadgeBandeja(r) {
+  const n = ((r && r.permisos) || []).length + ((r && r.disputas) || []).length;
+  const b = $("#bandejaBadge");
+  if (!b) return;
+  b.textContent = n > 99 ? "99+" : String(n);
+  b.classList.toggle("hidden", !n);
+}
+
+function permisoCard(p, refresh) {
+  const card = el("div", "bandeja-card permiso");
   const head = el("div", "contra-head");
-  head.appendChild(el("span", "contra-tag", "Contradicción"));
-  if (c.detected) head.appendChild(el("span", "contra-when", "detectada " + c.detected));
+  head.appendChild(el("span", "bandeja-tag", "Permiso"));
+  head.appendChild(el("span", "contra-when", "pedido " + haceRato(p.pedida)));
   card.appendChild(head);
-  if (c.reason) card.appendChild(el("div", "contra-reason", c.reason));
+  card.appendChild(el("div", "permiso-accion", p.accion));
+  card.appendChild(el("div", "contra-reason", "COGO no lo autoriza con lo que sabe, y la IA no podía preguntarte. Si lo aprobás, la IA lo puede hacer una sola vez, en la próxima media hora, citando el recibo " + p.recibo + "."));
+  const acts = el("div", "contra-acts");
+  const msg = el("span", "bandeja-msg");
+  const responder = async (aprobar) => {
+    acts.querySelectorAll("button").forEach(b => b.disabled = true);
+    const r = await apiOrError("/api/bandeja/permiso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recibo: p.recibo, aprobar }) });
+    if (!r.ok) { msg.textContent = r.error; acts.querySelectorAll("button").forEach(b => b.disabled = false); return; }
+    refresh();
+  };
+  const si = el("button", "mini", "Aprobar una vez"); si.addEventListener("click", () => responder(true));
+  const no = el("button", "mini ghost", "Rechazar"); no.addEventListener("click", () => responder(false));
+  acts.appendChild(si); acts.appendChild(no); acts.appendChild(msg);
+  card.appendChild(acts);
+  return card;
+}
+
+function historialCorto(c) {
+  if (!c) return "primera disputa";
+  const t = c.total, n = t.ganadas + t.perdidas;
+  return "ganó " + t.ganadas + " de " + n + (n === 1 ? " disputa" : " disputas");
+}
+
+function disputaCard(d, credito, refresh) {
+  const card = el("div", "bandeja-card disputa");
+  const head = el("div", "contra-head");
+  head.appendChild(el("span", "bandeja-tag", d.entre_ias ? "No coinciden" : "Se contradice"));
+  if (d.detectada) head.appendChild(el("span", "contra-when", "detectada " + d.detectada));
+  card.appendChild(head);
+  if (d.razon) card.appendChild(el("div", "contra-reason", d.razon));
   const pair = el("div", "contra-pair");
-  [[c.a, c.a_claim], [c.b, c.b_claim]].forEach(([id, claim]) => {
+  [d.a, d.b].forEach(lado => {
     const side = el("div", "contra-side");
-    const idEl = el("a", "contra-id", id);
-    idEl.addEventListener("click", () => openNoteModal(id));
+    const quien = el("div", "disputa-quien");
+    quien.appendChild(el("span", "dot c-" + (lado.color || "yellow")));
+    quien.appendChild(el("span", "disputa-nombre", lado.nombre));
+    if (d.entre_ias) quien.appendChild(el("span", "disputa-hist", historialCorto(credito[lado.autor])));
+    side.appendChild(quien);
+    side.appendChild(el("div", "contra-claim", lado.claim || "—"));
+    const idEl = el("a", "contra-id", lado.id);
+    idEl.addEventListener("click", () => openNoteModal(lado.id));
     side.appendChild(idEl);
-    side.appendChild(el("div", "contra-claim", claim || "—"));
     pair.appendChild(side);
   });
   card.appendChild(pair);
-  const acts = el("div", "contra-acts");
-  const resolve = el("button", "mini", "Ya lo resolví");
-  resolve.addEventListener("click", async () => { await api("/api/contradictions?id=" + encodeURIComponent(c.id) + "&action=resolve", { method: "POST" }); refresh(); });
-  const dismiss = el("button", "mini ghost", "No es contradicción");
-  dismiss.addEventListener("click", async () => { await api("/api/contradictions?id=" + encodeURIComponent(c.id) + "&action=dismiss", { method: "POST" }); refresh(); });
-  acts.appendChild(resolve); acts.appendChild(dismiss);
+  const acts = el("div", "contra-acts disputa-acts");
+  const msg = el("span", "bandeja-msg");
+  const fallar = async (ganador) => {
+    acts.querySelectorAll("button").forEach(b => b.disabled = true);
+    const r = await apiOrError("/api/bandeja/fallo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disputa: d.id, ganador }) });
+    if (!r.ok) { msg.textContent = r.error; acts.querySelectorAll("button").forEach(b => b.disabled = false); return; }
+    refresh();
+  };
+  const nombreA = d.entre_ias ? "Tiene razón " + d.a.nombre : "Vale la primera";
+  const nombreB = d.entre_ias ? "Tiene razón " + d.b.nombre : "Vale la segunda";
+  [[nombreA, "a", "mini"], [nombreB, "b", "mini"], ["Las dos valen", "ambas", "mini ghost"], ["Ninguna", "ninguna", "mini ghost"]].forEach(([t, g, cls]) => {
+    const b = el("button", cls, t);
+    b.title = { a: "La otra se retira", b: "La otra se retira", ambas: "No era una contradicción: no vuelve a marcarse", ninguna: "Las dos se retiran" }[g];
+    b.addEventListener("click", () => fallar(g));
+    acts.appendChild(b);
+  });
+  acts.appendChild(msg);
   card.appendChild(acts);
   return card;
+}
+
+// El tema de una disputa es el tipo de nota, dicho como persona.
+const TEMA_ES = { architecture: "arquitectura", decision: "decisiones", bug: "errores", command: "comandos",
+  runbook: "procedimientos", constraint: "restricciones", mistake: "equivocaciones" };
+
+function renderCredito(box, r) {
+  const filas = r.credito || [];
+  box.appendChild(el("h3", "deidad-h3", "A quién creerle"));
+  if (!filas.length) {
+    box.appendChild(el("p", "gasto-nota", "Todavía no decidiste ninguna disputa entre IAs. Cada vez que lo hagas, COGO anota quién tenía razón y en qué tema: con el tiempo sabés a cuál creerle en tu proyecto, no según un ranking público."));
+    return;
+  }
+  const scroll = el("div", "gasto-scroll");
+  const tb = el("table", "gasto-tabla");
+  const h = el("tr"); ["IA", "ganó", "perdió", "empates", "acierto (piso)", "por tema"].forEach(x => h.appendChild(el("th", null, x))); tb.appendChild(h);
+  filas.forEach(c => {
+    const f = el("tr");
+    const temas = Object.entries(c.por_tema || {}).sort((a, b) => (b[1].ganadas + b[1].perdidas) - (a[1].ganadas + a[1].perdidas)).slice(0, 3)
+      .map(([k, t]) => (TEMA_ES[k] || k) + " " + t.ganadas + "/" + (t.ganadas + t.perdidas)).join(" · ");
+    const piso = c.total.pocos_datos ? "pocos datos" : Math.round(100 * c.total.piso) + "%";
+    [(r.nombres || {})[c.autor] || c.autor, fmtNum(c.total.ganadas), fmtNum(c.total.perdidas), fmtNum(c.total.empates), piso, temas || "—"].forEach(x => f.appendChild(el("td", null, x)));
+    tb.appendChild(f);
+  });
+  scroll.appendChild(tb);
+  box.appendChild(scroll);
+  box.appendChild(el("p", "gasto-nota", "El piso es lo mínimo que los datos sostienen: con pocas disputas es bajo para todos, gane quien gane. Con menos de " + (r.minimo || 5) + " no opina. Es para vos: no cambia ningún color, porque haber acertado antes no prueba que acierte ahora."));
 }
 
 // ---------- veracidad (Motor de Veracidad · xray) ----------

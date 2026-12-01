@@ -170,6 +170,22 @@ main.radiografia .viewhead .vh-eyebrow { color: var(--radio); }
 .tk-cfg { margin: 0 0 10px; background: var(--code-bg, #1c2029); color: var(--code-ink, #d7dce6); border-radius: 9px; padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; }
 
 /* ---- contradicciones persistidas (pestaña Revisión) ---- */
+.tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; vertical-align: 1px; }
+.tab-badge.hidden { display: none; }
+.bandeja { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+.bandeja-card { border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); padding: 13px 16px; }
+.bandeja-card.permiso { border-left-color: var(--accent); }
+.bandeja-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-2); }
+.permiso-accion { font-family: var(--mono); font-size: 13px; margin: 8px 0 2px; padding: 8px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; word-break: break-word; }
+.disputa-quien { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; flex-wrap: wrap; }
+.disputa-nombre { font-weight: 600; font-size: 13px; }
+.disputa-hist { font-size: 11px; color: var(--muted); }
+.disputa-acts { flex-wrap: wrap; }
+.contra-side .contra-id { margin-top: 6px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.bandeja-msg { font-size: 12px; color: var(--err); align-self: center; }
+.bandeja-vacia { padding: 22px 4px 8px; }
+.bandeja-vacia-t { font-size: 15px; font-weight: 600; }
+.bandeja-vacia-s { font-size: 13px; color: var(--muted); margin-top: 4px; max-width: 560px; }
 .contra-box { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
 .contra-title { font-size: 12.5px; font-weight: 600; color: var(--err); }
 .contra-card { border: 1px solid color-mix(in srgb, var(--err) 28%, var(--border)); border-left: 3px solid var(--err); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow); padding: 13px 16px; }

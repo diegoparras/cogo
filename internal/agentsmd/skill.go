@@ -24,6 +24,7 @@ func Skill() string {
 	b.WriteString("preguntale a COGO con `authorize` si lo que sabés alcanza. Este plugin trae hooks que lo hacen solos antes de cada comando y cada edición, ")
 	b.WriteString("pero si vas a hacer algo que no pasa por esas herramientas, llamalo vos, con las notas en las que te apoyás o con `find_support: true`.\n\n")
 	b.WriteString("- Si contesta `NOT AUTHORIZED`, no lo rodees: contale a la persona qué falta, con el número de recibo, y dejá que decida.\n")
+	b.WriteString("- Si dice que el pedido quedó en la bandeja de COGO (`COGO inbox`), avisale a la persona. Cuando lo apruebe ahí, volvé a llamar a `authorize` con la misma acción y `receipt`: sirve una sola vez.\n")
 	b.WriteString("- Si contesta `AUTHORIZED BY THE PERSON`, COGO no lo autorizaba y la persona lo aprobó: seguí, y decí que fue decisión suya.\n")
 	b.WriteString("- Si el diálogo de permiso te pregunta algo de parte de COGO, es la persona la que decide, no vos.\n\n")
 	b.WriteString("## Después de compactar: `recall`\n\n")

@@ -23,6 +23,7 @@ Este proyecto usa **COGO** como memoria: notas con un **color de confianza compu
 Antes de algo que cambia cosas afuera de tu respuesta y es costoso o irreversible —borrar, migrar, desplegar, publicar— preguntale a COGO con `authorize` si lo que sabés alcanza. Este plugin trae hooks que lo hacen solos antes de cada comando y cada edición, pero si vas a hacer algo que no pasa por esas herramientas, llamalo vos, con las notas en las que te apoyás o con `find_support: true`.
 
 - Si contesta `NOT AUTHORIZED`, no lo rodees: contale a la persona qué falta, con el número de recibo, y dejá que decida.
+- Si dice que el pedido quedó en la bandeja de COGO (`COGO inbox`), avisale a la persona. Cuando lo apruebe ahí, volvé a llamar a `authorize` con la misma acción y `receipt`: sirve una sola vez.
 - Si contesta `AUTHORIZED BY THE PERSON`, COGO no lo autorizaba y la persona lo aprobó: seguí, y decí que fue decisión suya.
 - Si el diálogo de permiso te pregunta algo de parte de COGO, es la persona la que decide, no vos.
 

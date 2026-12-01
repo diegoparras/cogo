@@ -158,6 +158,9 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("/api/capture", s.handleCapture)
 	mux.HandleFunc("/api/lint", s.handleLint)
 	mux.HandleFunc("/api/contradictions", s.handleContradictions)
+	mux.HandleFunc("/api/bandeja", s.handleBandeja)
+	mux.HandleFunc("/api/bandeja/fallo", s.handleFallo)
+	mux.HandleFunc("/api/bandeja/permiso", s.handlePermiso)
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/settings/test", s.handleTestLLM)
 	mux.HandleFunc("/api/settings/test-embed", s.handleTestEmbed)
@@ -1370,17 +1373,23 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request, status string
 		http.Error(w, "no such note", http.StatusNotFound)
 		return
 	}
-	n.Status = status
-	path := n.Path
-	if path == "" {
-		path = filepath.Join(s.dir, id+".md")
-	}
-	if err := core.WriteNoteFile(path, n); err != nil {
+	if err := s.cambiarEstado(n, status); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	state := core.Lifecycle(vault)
 	writeJSON(w, map[string]any{"id": id, "state": stateOrActive(state[id])})
+}
+
+// cambiarEstado escribe el eje de ciclo de vida de una nota ("" activa,
+// archived, retracted).
+func (s *Server) cambiarEstado(n *core.Note, status string) error {
+	n.Status = status
+	path := n.Path
+	if path == "" {
+		path = filepath.Join(s.dir, n.ID+".md")
+	}
+	return core.WriteNoteFile(path, n)
 }
 
 // handleArchive puts a note away (still on disk, restorable, out of the graph).

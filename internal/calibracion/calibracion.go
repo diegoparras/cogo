@@ -205,3 +205,7 @@ func wilsonInferior(exitos, n int) float64 {
 	}
 	return 0
 }
+
+// WilsonInferior es la cota inferior de Wilson al 95% para otros paquetes que
+// también cuentan aciertos sobre pocas pruebas (ver internal/fallo).
+func WilsonInferior(exitos, n int) float64 { return wilsonInferior(exitos, n) }

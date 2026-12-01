@@ -112,6 +112,10 @@ func TestAdministracionSoloParaLaRaiz(t *testing.T) {
 		{"token:agente-rw", "/api/settings/models", http.StatusForbidden},
 		{"token:agente-rw", "/api/parametros", http.StatusForbidden},
 		{"token:agente-rw", "/api/github/map", http.StatusForbidden},
+		{"token:agente-rw", "/api/bandeja/fallo", http.StatusForbidden},   // una IA no falla su propia disputa
+		{"token:agente-rw", "/api/bandeja/permiso", http.StatusForbidden}, // ni se aprueba su propio permiso
+		{"token:agente-rw", "/api/contradictions", http.StatusForbidden},
+		{"user:diego@x", "/api/bandeja/fallo", http.StatusNoContent},
 		{"token:agente-rw", "/api/capture", http.StatusNoContent}, // escribir notas sí
 		{"root", "/api/tokens", http.StatusNoContent},
 		{"user:diego@x", "/api/tokens", http.StatusNoContent},

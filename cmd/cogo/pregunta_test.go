@@ -116,25 +116,50 @@ func TestAuthorizeNoAceptaUnaRespuestaInventada(t *testing.T) {
 	}
 }
 
-// Sin un cliente que sepa preguntar, todo sigue como antes: NOT AUTHORIZED, y
-// no queda ninguna decisión abierta.
-func TestAuthorizeSinClienteQuePregunte(t *testing.T) {
+// Sin un cliente que sepa preguntar (una app de chat), COGO frena y el pedido
+// queda en la bandeja del visor. Si la persona lo aprueba ahí, el agente
+// reintenta con el recibo: pasa una sola vez, y solo con la misma acción.
+func TestAuthorizeSinClienteQuePregunteVaALaBandeja(t *testing.T) {
 	soltarRegistro()
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cs := conectarConPersona(t, ctx, dir, "", "", nil)
 	defer cs.Close()
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "authorize", Arguments: map[string]any{
-		"action": "borrar la base de staging", "find_support": true,
-	}})
-	if err != nil {
+	pedir := func(args map[string]any) string {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "authorize", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return toolText(res)
+	}
+	accion := "borrar la base de staging"
+	txt := pedir(map[string]any{"action": accion, "find_support": true})
+	if !strings.HasPrefix(txt, "NOT AUTHORIZED") || !strings.Contains(txt, "COGO inbox") {
+		t.Fatalf("sin a quién preguntar, se frena y queda en la bandeja: %s", txt)
+	}
+	dec := decision.Abrir(dir)
+	recibo, ok := dec.PendienteEnBandeja(accion, time.Now().UTC())
+	if !ok {
+		t.Fatal("el pedido espera en la bandeja")
+	}
+	pedir(map[string]any{"action": accion, "find_support": true})
+	if n := len(dec.Estados(time.Now().UTC())); n != 1 {
+		t.Fatalf("reintentar no apila otro pedido: %d", n)
+	}
+	if txt := pedir(map[string]any{"action": accion, "receipt": recibo}); !strings.HasPrefix(txt, "NOT AUTHORIZED") {
+		t.Fatalf("sin aprobación, el recibo no sirve: %s", txt)
+	}
+	if err := dec.Resolver(recibo, decision.Aprobada, "user:diego", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if txt := toolText(res); !strings.HasPrefix(txt, "NOT AUTHORIZED") {
-		t.Fatalf("sin a quién preguntar, se frena: %s", txt)
+	if txt := pedir(map[string]any{"action": "borrar la base de producción", "receipt": recibo}); !strings.HasPrefix(txt, "NOT AUTHORIZED") {
+		t.Fatalf("con el recibo no se aprueba otra acción: %s", txt)
 	}
-	if n := len(decision.Abrir(dir).Estados(time.Now().UTC())); n != 0 {
-		t.Fatalf("sin pregunta no hay decisión: %d", n)
+	if txt := pedir(map[string]any{"action": accion, "receipt": recibo}); !strings.HasPrefix(txt, "AUTHORIZED BY THE PERSON") {
+		t.Fatalf("aprobado por la persona, pasa: %s", txt)
+	}
+	if txt := pedir(map[string]any{"action": accion, "receipt": recibo}); !strings.HasPrefix(txt, "NOT AUTHORIZED") || !strings.Contains(txt, "already used") {
+		t.Fatalf("y pasa una sola vez: %s", txt)
 	}
 }

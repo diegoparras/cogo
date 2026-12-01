@@ -86,6 +86,18 @@ real. Hasta juntar uso, el ahorro está construido, pero no medido.
 **Fase 4 · El juez.** La bandeja, las disputas entre modelos, consenso solo
 para lo irreversible e historial de a quién creerle.
 *Listo cuando:* la bandeja resuelve disputas reales.
+*Hecho (2026-12-01):* la pestaña **Tu bandeja** reemplaza a «Para revisar». Una
+contradicción entre notas de dos IAs distintas es una disputa, y se falla con
+un botón (A, B, las dos valen, ninguna): lo que pierde se retira y el fallo
+queda en `.cogo/fallos.jsonl`. De ahí sale **a quién creerle**, por IA y por
+tema, con el piso de Wilson; es solo para la persona, no toca colores. Los
+permisos de clientes que no saben preguntar esperan en la bandeja y, aprobados,
+sirven una sola vez y solo para la misma acción. El **consenso** para lo
+irreversible está apagado de fábrica y solo puede frenar.
+*Pendiente:* que lo cumpla el uso real. Hacen falta contradicciones detectadas
+entre IAs de verdad, y eso necesita un modelo o Jev para el lint. Más adelante,
+que una disputa nueva se le pregunte a la persona por elicitation en el momento,
+en vez de esperar a que abra el visor.
 
 ## Lo que no entra (por ahora)
 

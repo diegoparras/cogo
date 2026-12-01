@@ -238,6 +238,17 @@ var Registro = []Def{
 		"auto elige el primero que esté configurado: Jev (COGO_JEV_API_KEY) o el modelo chico de COGO_LLM_* (por ejemplo, Ollama). Decisions de OpenAI entra cuando publiquen la forma del pedido.",
 		"El juez lee el último mensaje del pedido. Jev es un servicio externo, y el modelo de COGO_LLM_* también puede serlo: para algo sensible, usá modelo con uno local (Ollama)."),
 
+	// ── Consenso: una segunda opinión antes de lo irreversible ─────────────
+	// Que varios modelos estén de acuerdo no prueba nada (fallan juntos); que
+	// uno objete sí avisa. Por eso el consenso solo puede frenar: nunca
+	// autoriza lo que COGO no autorizaba.
+	booleano("consenso.activo", "pedir una segunda opinión antes de lo irreversible", false,
+		"Cuando COGO autorizaría algo sin vuelta atrás (borrar, publicar, forzar push), antes les pregunta a otros modelos si ven una razón concreta para no hacerlo. Si uno objeta, la decisión pasa a vos.",
+		"Cuesta tokens en cada acción irreversible y agrega unos segundos. Manda el texto de la acción y lo que dicen las notas en que se apoya a los modelos de la lista; si hay un secreto, no se consulta a nadie.", false),
+	texto("consenso.modelos", "a qué modelos consultar", "", "openai:gpt-6-mini, ollama:llama4",
+		"Lista separada por comas, proveedor:modelo, con proveedores encendidos en la puerta (COGO_GW_*). Hasta tres. Conviene que sean de otra casa que la IA que trabaja: los modelos de una misma familia se equivocan juntos.",
+		"Vacía, el consenso no consulta a nadie aunque esté encendido."),
+
 	// ── Ejecución ───────────────────────────────────────────────────────────
 	entero("runner.timeout_maximo", "techo del timeout de un check", 15, 1, 240, "minutos",
 		"Ningún check declarado en runner.yaml puede pedir más que esto.",
@@ -302,7 +313,7 @@ func grupoDe(clave string) string {
 
 // GruposOrdenados es el orden en que el panel muestra las secciones: de lo que
 // más se toca a lo que casi nunca.
-var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "puerta", "sello", "runner"}
+var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "puerta", "consenso", "sello", "runner"}
 
 // ModosDeMejora son los modos de cada mejora de la puerta.
 var ModosDeMejora = []string{"apagado", "experimento", "encendido"}
@@ -316,6 +327,7 @@ var TituloGrupo = map[string]string{
 	"coordinacion":  "Cuándo un agente se entera de otro",
 	"jev":           "Jev: un juez acotado como instrumento",
 	"puerta":        "La puerta: gastar menos, con prueba",
+	"consenso":      "Una segunda opinión antes de lo irreversible",
 	"sello":         "Sellar el registro afuera",
 	"calibracion":   "Cuánto vale la palabra de cada emisor",
 	"supervivencia": "Ventanas derivadas de los datos, no de la tabla",
