@@ -12,6 +12,8 @@ import (
 
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/gateway"
+	"github.com/diegoparras/cogo/internal/jev"
+	"github.com/diegoparras/cogo/internal/llm"
 	"github.com/diegoparras/cogo/internal/tokens"
 )
 
@@ -89,5 +91,60 @@ func TestLaPuertaNoQuedaAbierta(t *testing.T) {
 	}
 	if p, _, err := configurarPuerta(t.TempDir(), "127.0.0.1:8080", authn); err != nil || p == nil {
 		t.Fatalf("en loopback sí: %v", err)
+	}
+}
+
+type modeloFalso struct{ resp string }
+
+func (modeloFalso) Available() bool { return true }
+func (modeloFalso) Name() string    { return "falso" }
+func (m modeloFalso) Complete(context.Context, string) (string, error) {
+	return m.resp, nil
+}
+
+// El modo deidad manda: los modos de cada mejora y quién juzga se leen de los
+// parámetros en cada pedido.
+func TestMejorasDeLaPuertaSiguenAlModoDeidad(t *testing.T) {
+	var respuesta string
+	jevSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, respuesta)
+	}))
+	defer jevSrv.Close()
+	t.Setenv("COGO_JEV_API_KEY", "")
+	sinJev := jev.FromEnv()
+	conJev := jev.FromEnv()
+	conJev.URL, conJev.Clave = jevSrv.URL, "k"
+	t.Cleanup(func() {
+		for _, k := range []string{"puerta.cache", "puerta.juez"} {
+			pars.Restaurar(k, "test")
+		}
+	})
+
+	m := mejorasDeLaPuerta(t.TempDir(), sinJev, llm.Noop{})
+	if m.Modo("cache") != gateway.Apagado || m.Juez() != nil {
+		t.Fatal("de fábrica: todo apagado y sin juez")
+	}
+	pars.Poner("puerta.cache", "experimento", "test")
+	if m.Modo("cache") != gateway.Experimento {
+		t.Fatal("un cambio en el modo deidad vale en el pedido siguiente")
+	}
+
+	m = mejorasDeLaPuerta(t.TempDir(), sinJev, modeloFalso{"simple 0.9"})
+	if s, c, ok := m.Juez().EsSimple(context.Background(), "x"); !s || c != 0.9 || !ok {
+		t.Fatal("en auto, sin Jev, juzga el modelo chico")
+	}
+
+	m = mejorasDeLaPuerta(t.TempDir(), conJev, modeloFalso{"complex 0.9"})
+	respuesta = `{"model":"jev","answers":{"q":{"type":"choice","choice":"simple","probabilities":{"simple":0.93,"complex":0.07}}}}`
+	if s, c, ok := m.Juez().EsSimple(context.Background(), "renombrá x"); !s || c != 0.93 || !ok {
+		t.Fatalf("en auto, Jev va primero: %v %v %v", s, c, ok)
+	}
+	respuesta = `{"model":"jev","answers":{"q":{"type":"choice","choice":"unclear","confidence":0.99}}}`
+	if _, _, ok := m.Juez().EsSimple(context.Background(), "ok"); ok {
+		t.Fatal("si Jev duda, se abstiene")
+	}
+	pars.Poner("puerta.juez", "modelo", "test")
+	if s, _, ok := m.Juez().EsSimple(context.Background(), "x"); s || !ok {
+		t.Fatal("elegido modelo: juzga el modelo aunque haya Jev")
 	}
 }

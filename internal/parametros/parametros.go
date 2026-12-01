@@ -221,6 +221,23 @@ var Registro = []Def{
 		"Guard reporta las tácticas que Jev estima al menos con esto. Siempre en amarillo: es una señal sin cita.",
 		"Bajarlo llena Guard de sospechas; subirlo lo deja ciego a paráfrasis.", false),
 
+	// ── La puerta: gastar menos, con prueba ─────────────────────────────────
+	// Cada mejora tiene tres modos. En "experimento", la mitad de los pedidos va
+	// con la mejora y la otra mitad sin ella, y la pestaña Gasto compara las dos
+	// mitades. Solo conviene "encendido" cuando esa comparación lo justifica.
+	opciones("puerta.cache", "marcar el caché en los pedidos a Anthropic", "apagado", ModosDeMejora,
+		"Si una herramienta no marca qué cachear, COGO marca las instrucciones y las herramientas, que se repiten en cada pedido. Lo que sale del caché se cobra mucho más barato. No cambia lo que se le pide al modelo.",
+		"En experimento, la pestaña Gasto muestra si de verdad ahorra. Encendido sin probar puede costar un poco más: escribir en el caché se cobra más caro que leer."),
+	opciones("puerta.ruteo", "mandar lo simple a un modelo más barato", "apagado", ModosDeMejora,
+		"Si en .cogo/ruteo.json dijiste qué modelo barato puede reemplazar a cuál, un juez chico mira el último pedido y, si es simple, lo manda al barato.",
+		"Puede bajar la calidad si el juez se equivoca, y cambiar de modelo a mitad de una conversación pierde el caché. Por eso conviene probarlo en experimento primero."),
+	entero("puerta.ruteo_confianza", "seguridad mínima del juez para mandar al barato", 80, 50, 100, "%",
+		"El juez dice qué tan seguro está de que el pedido es simple. Por debajo de esto, el pedido va al modelo que pidió la herramienta.",
+		"Bajarlo manda más pedidos al modelo barato: ahorra más y se equivoca más.", true),
+	opciones("puerta.juez", "quién decide si un pedido es simple", "auto", []string{"auto", "jev", "modelo"},
+		"auto elige el primero que esté configurado: Jev (COGO_JEV_API_KEY) o el modelo chico de COGO_LLM_* (por ejemplo, Ollama). Decisions de OpenAI entra cuando publiquen la forma del pedido.",
+		"El juez lee el último mensaje del pedido. Jev es un servicio externo, y el modelo de COGO_LLM_* también puede serlo: para algo sensible, usá modelo con uno local (Ollama)."),
+
 	// ── Ejecución ───────────────────────────────────────────────────────────
 	entero("runner.timeout_maximo", "techo del timeout de un check", 15, 1, 240, "minutos",
 		"Ningún check declarado en runner.yaml puede pedir más que esto.",
@@ -285,7 +302,10 @@ func grupoDe(clave string) string {
 
 // GruposOrdenados es el orden en que el panel muestra las secciones: de lo que
 // más se toca a lo que casi nunca.
-var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "sello", "runner"}
+var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "puerta", "sello", "runner"}
+
+// ModosDeMejora son los modos de cada mejora de la puerta.
+var ModosDeMejora = []string{"apagado", "experimento", "encendido"}
 
 // TituloGrupo es cómo se llama cada sección para un humano.
 var TituloGrupo = map[string]string{
@@ -295,6 +315,7 @@ var TituloGrupo = map[string]string{
 	"ancla":         "Cuándo un archivo que cambió invalida una nota",
 	"coordinacion":  "Cuándo un agente se entera de otro",
 	"jev":           "Jev: un juez acotado como instrumento",
+	"puerta":        "La puerta: gastar menos, con prueba",
 	"sello":         "Sellar el registro afuera",
 	"calibracion":   "Cuánto vale la palabra de cada emisor",
 	"supervivencia": "Ventanas derivadas de los datos, no de la tabla",

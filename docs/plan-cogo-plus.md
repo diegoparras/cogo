@@ -70,6 +70,18 @@ pedido.
 u Ollama), filtro de contexto, y comparación automática contra la línea de
 base.
 *Listo cuando:* ahorro medido mayor a cero sin bajar las tareas bien hechas.
+*Hecho (2026-12-01):* mejoras con tres modos (apagado, experimento y
+encendido). En experimento, la mitad de los pedidos va con la mejora y la otra
+mitad sin ella, y la pestaña Gasto compara costo, caché, errores y respuestas
+cortadas, con un veredicto que no opina con menos de 30 pedidos por grupo. Dos
+mejoras: caché automático para Anthropic, y ruteo de lo simple a un modelo
+barato con juez (Jev o un modelo vía `COGO_LLM_*`, por ejemplo Ollama).
+*Pendiente:* Decisions de OpenAI, hasta que publiquen la forma del pedido. El
+filtro de contexto queda **desaconsejado dentro de la puerta**: rompe el caché
+y arriesga sacar algo necesario. La mejor palanca es la cabeza (que el modelo
+lea el paquete de COGO en vez de re-investigar), y eso pasa por MCP, no por la
+puerta. Y lo más importante: el criterio «listo cuando» se cumple con tráfico
+real. Hasta juntar uso, el ahorro está construido, pero no medido.
 
 **Fase 4 · El juez.** La bandeja, las disputas entre modelos, consenso solo
 para lo irreversible e historial de a quién creerle.

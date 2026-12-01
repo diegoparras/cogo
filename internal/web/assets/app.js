@@ -1065,11 +1065,44 @@ async function renderGasto(main) {
       [etiqueta(k), fmtNum(v.pedidos), fmtNum(v.entrada), fmtNum(v.cache_lectura), fmtNum(v.salida), v.costo_usd ? fmtUSD(v.costo_usd) : "—"].forEach(x => f.appendChild(el("td", null, x)));
       tb.appendChild(f);
     });
-    main.appendChild(tb);
+    const caja = el("div", "gasto-scroll"); caja.appendChild(tb); main.appendChild(caja);
   };
   tabla("Por modelo", res.por_modelo, k => k || "(sin modelo)");
   tabla("Por quién", res.por_quien, k => (k || "local").replace(/^token:/, ""));
+  renderMejoras(main, res.mejoras || []);
   if (!t.pedidos) main.appendChild(el("div", "empty", "Todavía no pasó ningún pedido por la puerta. Conectá una herramienta desde el asistente o desde Conexiones MCP."));
+}
+
+// renderMejoras muestra cada mejora en experimento: la mitad de los pedidos
+// sin ella (base) contra la mitad con ella. El veredicto lo da el servidor, y
+// con pocos pedidos dice que faltan datos en vez de adivinar.
+const NOMBRE_MEJORA = { cache: "Marcar el caché", ruteo: "Lo simple, al modelo barato" };
+function renderMejoras(main, mejoras) {
+  main.appendChild(el("h3", "deidad-h3", "Mejoras a prueba"));
+  if (!mejoras.length) {
+    main.appendChild(el("p", "gasto-nota", "Ninguna mejora está en experimento. Se prueban desde el modo deidad, en «La puerta: gastar menos, con prueba»: la mitad de los pedidos va con la mejora y la otra mitad sin ella, y acá se comparan."));
+    return;
+  }
+  const pct = x => Math.round(100 * (x || 0)) + "%";
+  mejoras.forEach(m => {
+    const caja = el("div", "mejora");
+    caja.appendChild(el("div", "mejora-nombre", NOMBRE_MEJORA[m.mejora] || m.mejora));
+    const v = m.veredicto || "";
+    caja.appendChild(el("div", "mejora-veredicto" + (v.startsWith("conviene") ? " good" : v.startsWith("no conviene") ? " bad" : ""), v));
+    const tb = el("table", "gasto-tabla");
+    const h = el("tr"); ["", "pedidos", "US$ por pedido", "del caché", "con error", "cortadas", "latencia"].forEach(x => h.appendChild(el("th", null, x))); tb.appendChild(h);
+    [["sin la mejora", m.base], ["con la mejora", m.variante]].forEach(([nombre, g]) => {
+      const f = el("tr");
+      [nombre, fmtNum(g.pedidos), g.con_precio ? "US$ " + (g.costo_medio_usd || 0).toLocaleString("es-AR", { maximumFractionDigits: 4 }) : "—",
+        pct(g.del_cache), pct(g.tasa_error), pct(g.tasa_corte), g.pedidos ? Math.round(g.latencia_ms) + " ms" : "—"].forEach(x => f.appendChild(el("td", null, x)));
+      tb.appendChild(f);
+    });
+    const scroll = el("div", "gasto-scroll"); scroll.appendChild(tb); caja.appendChild(scroll);
+    if (m.variante && m.variante.pedidos) {
+      caja.appendChild(el("p", "gasto-nota", "La mejora cambió " + pct(m.variante.aplicada) + " de los pedidos de su grupo. «Cortadas» son respuestas que llegaron al límite de tokens: la puerta no sabe si la tarea salió bien, solo ataja lo evidente."));
+    }
+    main.appendChild(caja);
+  });
 }
 
 // stateLabel names the lifecycle state in Spanish for the badge.

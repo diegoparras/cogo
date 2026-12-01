@@ -133,6 +133,7 @@ type Resumen struct {
 	PorModelo map[string]Total `json:"por_modelo"`
 	PorQuien  map[string]Total `json:"por_quien"`
 	SinPrecio []string         `json:"sin_precio"` // modelos usados que no tienen precio cargado
+	Mejoras   []Comparacion    `json:"mejoras"`    // Fase 3: base contra variante, por mejora
 }
 
 // Resumir suma los registros desde una hora, con los precios que haya.
@@ -156,5 +157,6 @@ func Resumir(regs []Registro, precios map[string]Precio, desde time.Time) Resume
 		res.SinPrecio = append(res.SinPrecio, m)
 	}
 	sort.Strings(res.SinPrecio)
+	res.Mejoras = Comparar(regs, precios)
 	return res
 }

@@ -103,6 +103,12 @@ type Registro struct {
 	CacheLectura   int64     `json:"cache_lectura,omitempty"`
 	CacheEscritura int64     `json:"cache_escritura,omitempty"`
 	Fin            string    `json:"fin,omitempty"` // stop_reason / finish_reason
+
+	// Fase 3: en qué grupo del experimento cayó el pedido y qué le cambió.
+	Variante       string   `json:"variante,omitempty"`  // "base" o la mejora
+	Elegibles      []string `json:"elegibles,omitempty"` // mejoras en experimento que podían aplicarse
+	Aplicadas      []string `json:"aplicadas,omitempty"` // mejoras que cambiaron el pedido
+	ModeloOriginal string   `json:"modelo_original,omitempty"`
 }
 
 // Gateway es el http.Handler de /gw/<proveedor>/...
@@ -112,7 +118,11 @@ type Gateway struct {
 	quien  func(*http.Request) string
 	now    func() time.Time
 	cli    *http.Client
+	mej    *Mejoras
 }
+
+// UsarMejoras enciende las mejoras de la Fase 3 (cada una con su modo).
+func (g *Gateway) UsarMejoras(m *Mejoras) { g.mej = m }
 
 const maxPedido = 32 << 20 // 32 MB: un pedido con imágenes, no un archivo entero
 
@@ -161,6 +171,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if up.Tipo == OpenAI && meta.Stream {
 		cuerpo = pedirUsoAlFinal(cuerpo)
 	}
+	cuerpo, ap := g.mej.aplicar(r.Context(), up.Tipo, camino, cuerpo, meta.Model)
 
 	destino := *up.URL
 	destino.Path = strings.TrimRight(up.URL.Path, "/") + "/" + camino
@@ -182,7 +193,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+up.Clave)
 	}
 
-	reg := Registro{Hora: g.now().UTC(), Upstream: up.Nombre, Modelo: meta.Model, Stream: meta.Stream}
+	reg := Registro{Hora: g.now().UTC(), Upstream: up.Nombre, Modelo: meta.Model, Stream: meta.Stream,
+		Variante: ap.variante, Elegibles: ap.elegibles, Aplicadas: ap.aplicadas, ModeloOriginal: ap.modeloOriginal}
+	if ap.modelo != "" {
+		reg.Modelo = ap.modelo
+	}
 	if g.quien != nil {
 		reg.Quien = g.quien(r)
 	}

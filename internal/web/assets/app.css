@@ -36,6 +36,10 @@ main { max-width: 1060px; margin: 0 auto; padding: 14px 24px 72px; }
 .tabs { display: flex; align-items: flex-end; gap: 0; padding: 6px 22px 0; border-bottom: 1px solid var(--border);
   position: sticky; top: 55px; background: var(--bg); z-index: 9; }
 .tab-group { display: flex; flex-direction: column; }
+@media (max-width: 720px) {
+  .tabs { overflow-x: auto; padding: 6px 16px 0; scrollbar-width: none; }
+  .tabs .tab { white-space: nowrap; }
+}
 .tab-glabel { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em;
   color: var(--muted); padding: 0 13px 2px; }
 .tab-row { display: flex; gap: 2px; }
@@ -928,6 +932,13 @@ canvas.graph-canvas:active { cursor: grabbing; }
 .gasto-num { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .gasto-txt { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .gasto-nota { font-size: 12.5px; color: var(--muted); max-width: 640px; }
+.gasto-scroll { overflow-x: auto; max-width: 100%; }
+.gasto-scroll .gasto-tabla { min-width: 560px; }
+.mejora { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px 4px; margin-bottom: 14px; }
+.mejora-nombre { font-weight: 600; font-size: 14px; }
+.mejora-veredicto { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+.mejora-veredicto.good { color: var(--ok); }
+.mejora-veredicto.bad { color: var(--err); }
 .gasto-tabla { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 14px; }
 .gasto-tabla th { text-align: right; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .gasto-tabla td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-variant-numeric: tabular-nums; }

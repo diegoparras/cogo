@@ -464,6 +464,34 @@ Cada herramienta apunta a la puerta y usa **su token de COGO** como llave:
 - **Con suscripción (Claude Pro/Max, ChatGPT), no.** La puerta es para uso con
   llave de API.
 
+### Gastar menos, con prueba (modo deidad → «La puerta»)
+
+Hay dos mejoras, las dos **apagadas** de fábrica. Cada una tiene tres modos:
+`apagado`, `experimento` y `encendido`. En **experimento**, los pedidos se
+reparten por turnos: unos van sin la mejora (la base) y otros con ella. La
+pestaña **Gasto → Mejoras a prueba** compara los dos grupos: costo por pedido,
+cuánto salió del caché, pedidos con error y respuestas cortadas por límite de
+tokens. Con menos de 30 pedidos por grupo, o sin precios, dice que faltan datos
+en vez de adivinar. Recién cuando dice «conviene», pasala a `encendido`.
+
+- **Marcar el caché** (`puerta.cache`, solo Anthropic). Si la herramienta no
+  marcó nada, COGO marca las instrucciones y la última herramienta con
+  `cache_control`. No cambia lo que se le pide al modelo. Si la herramienta ya
+  marca (Claude Code lo hace), COGO no toca nada.
+- **Lo simple, al modelo barato** (`puerta.ruteo`). Necesita un mapa en
+  `.cogo/ruteo.json`, del modelo caro al barato:
+  `{"claude-opus-5-5": "claude-haiku-5-5"}`. Un juez lee **solo el último
+  mensaje** y, si dice «simple» con la seguridad mínima
+  (`puerta.ruteo_confianza`, 80% por defecto), el pedido va al barato. Si duda,
+  tarda más de 3 segundos o falla, va el modelo pedido. El juez (`puerta.juez`)
+  es Jev (`COGO_JEV_API_KEY`) o el modelo de `COGO_LLM_*`. Para algo sensible,
+  usá un modelo local (Ollama): Jev es un servicio externo. Ojo: cambiar de
+  modelo a mitad de una conversación pierde el caché, y el experimento lo mide.
+- **Decisions de OpenAI, todavía no.** No hay una forma pública y verificada del
+  pedido. COGO no inventa un contrato: entra cuando OpenAI la publique.
+- **Lo que la puerta no sabe.** Si la tarea salió bien, eso lo sabés vos. Las
+  señales de calidad solo atajan lo evidente (errores y respuestas cortadas).
+
 ---
 
 ## 11. Modelo IA (opcional)
