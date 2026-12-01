@@ -409,7 +409,17 @@ COGO_PUBLIC_URL=https://tu-dominio
 COGO_MCP_TOKEN=TU-TOKEN      # o AUTH_MODE=federado: aprobar es de una persona
 ```
 
-En la app, agregá un **conector personalizado (MCP)** con `https://tu-dominio/mcp`.
+En la app, agregá un **conector personalizado (MCP)** con `https://tu-dominio/mcp`
+(o `https://tu-dominio/herramientas/mcp` para tus herramientas, §10e).
+
+**En ChatGPT** (web, diciembre de 2026; el modo desarrollador ya no existe):
+`chatgpt.com/plugins` → **+** → *Add custom MCP server* → nombre y *Server URL*
+→ autenticación **OAuth**, y si ofrece elegir cómo se identifica la app, **CIMD**
+(COGO no ofrece registro dinámico) → *I understand and want to continue* →
+*Create as a plugin* → instalalo. En un chat se usa con **@** y el nombre. ChatGPT
+pide confirmar cada herramienta que no se declara de solo lectura
+(`readOnlyHint`). Si cambian las herramientas, *refresh* en los detalles del
+plugin. En un espacio de trabajo, los permisos del administrador mandan.
 La app te manda a COGO, que pregunta: *"¿Dejás que ChatGPT use COGO? Va a ver 5
 herramientas"*. Elegís el perfil y tocás **Permitir**. El permiso aparece en
 Conexiones MCP como "por login" y se revoca igual que cualquier token.

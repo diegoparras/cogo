@@ -47,6 +47,11 @@ import (
 // lo decide el perfil que la persona elige al aprobar, no el cliente.
 const Scope = "cogo"
 
+// ScopeHerramientas es el alcance de la puerta a las herramientas. Viaja en el
+// 401 de /herramientas/mcp: si una app no manda el resource (RFC 8707), el
+// alcance que pide alcanza para saber para qué es la llave.
+const ScopeHerramientas = "cogo.herramientas"
+
 const (
 	vidaPedido = 10 * time.Minute // cuánto espera un consentimiento
 	vidaCodigo = time.Minute      // cuánto vale un código de autorización
@@ -142,7 +147,45 @@ func (s *Server) DesafioHerramientas() string {
 	if !s.c.Herramientas {
 		return ""
 	}
-	return fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, s.c.Issuer+"/.well-known/oauth-protected-resource/herramientas/mcp", Scope)
+	return fmt.Sprintf(`Bearer resource_metadata="%s", scope="%s"`, s.c.Issuer+"/.well-known/oauth-protected-resource/herramientas/mcp", ScopeHerramientas)
+}
+
+func (s *Server) alcances() []string {
+	if s.c.Herramientas {
+		return []string{Scope, ScopeHerramientas}
+	}
+	return []string{Scope}
+}
+
+// recursoYAlcance resuelve para qué es la llave con lo que mandó la app. Manda
+// el resource (RFC 8707); si no vino, decide el alcance. Un alcance que no
+// existe es un error, y sin resource no se puede pedir las dos cosas a la vez.
+func (s *Server) recursoYAlcance(resource, scope string) (string, string) {
+	herr, memoria := false, false
+	for _, x := range strings.Fields(scope) {
+		switch {
+		case x == ScopeHerramientas && s.c.Herramientas:
+			herr = true
+		case x == Scope:
+			memoria = true
+		case x == "offline_access":
+		default:
+			return "", "invalid_scope"
+		}
+	}
+	if resource == "" {
+		switch {
+		case herr && memoria:
+			return "", "invalid_scope" // una llave es para una sola cosa
+		case herr:
+			return s.RecursoHerramientas(), ""
+		}
+	}
+	rec, ok := s.recurso(resource)
+	if !ok {
+		return "", "invalid_target"
+	}
+	return rec, ""
 }
 
 // recurso resuelve el resource que pidió el cliente. Sin resource, es la
@@ -173,7 +216,7 @@ func (s *Server) Mount(mux *http.ServeMux) {
 		mux.Handle("/.well-known/oauth-protected-resource/herramientas/mcp", auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 			Resource:               s.RecursoHerramientas(),
 			AuthorizationServers:   []string{s.c.Issuer},
-			ScopesSupported:        []string{Scope},
+			ScopesSupported:        []string{ScopeHerramientas},
 			BearerMethodsSupported: []string{"header"},
 			ResourceName:           "COGO · herramientas",
 		}))
@@ -199,7 +242,7 @@ func (s *Server) metadatosServidor(w http.ResponseWriter, r *http.Request) {
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
-		"scopes_supported":                               []string{Scope},
+		"scopes_supported":                               s.alcances(),
 		"client_id_metadata_document_supported":          true,
 		"authorization_response_iss_parameter_supported": true,
 	})
@@ -237,13 +280,13 @@ func (s *Server) autorizar(w http.ResponseWriter, r *http.Request) {
 		volver("invalid_request", "PKCE con S256 es obligatorio")
 		return
 	}
-	recurso, ok := s.recurso(q.Get("resource"))
-	if !ok {
+	recurso, problema := s.recursoYAlcance(q.Get("resource"), q.Get("scope"))
+	switch problema {
+	case "invalid_target":
 		volver("invalid_target", "esta llave sería para otro servidor")
 		return
-	}
-	if sc := q.Get("scope"); sc != "" && !contieneScope(sc) {
-		volver("invalid_scope", "el único alcance es "+Scope)
+	case "invalid_scope":
+		volver("invalid_scope", "los alcances son "+strings.Join(s.alcances(), " o "))
 		return
 	}
 	id := aleatorio()
@@ -379,7 +422,7 @@ func (s *Server) respuestaToken(w http.ResponseWriter, p tokens.Permiso) {
 	escribirJSON(w, http.StatusOK, map[string]any{
 		"access_token": p.Acceso, "token_type": "Bearer",
 		"expires_in":    int(p.VenceAcceso.Sub(s.c.Now()).Seconds()),
-		"refresh_token": p.Renovacion, "scope": Scope,
+		"refresh_token": p.Renovacion, "scope": s.alcanceDe(p.Token.Resource),
 	})
 }
 
@@ -471,13 +514,11 @@ func canonica(u string) string {
 	return strings.TrimRight(p.String(), "/")
 }
 
-func contieneScope(sc string) bool {
-	for _, x := range strings.Fields(sc) {
-		if x != Scope && x != "offline_access" {
-			return false
-		}
+func (s *Server) alcanceDe(recurso string) string {
+	if recurso != "" && recurso == s.RecursoHerramientas() {
+		return ScopeHerramientas
 	}
-	return true
+	return Scope
 }
 
 func host(u string) string {

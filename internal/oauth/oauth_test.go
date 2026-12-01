@@ -311,3 +311,39 @@ func TestRecursoDeHerramientas(t *testing.T) {
 	}
 	_ = store
 }
+
+// Una app que no manda el resource: el alcance del 401 de /herramientas/mcp
+// alcanza para que la llave sea de herramientas. Y no se mezclan.
+func TestAlcanceDeHerramientasSinResource(t *testing.T) {
+	ts, store, cliente := armarCon(t, true)
+	sinResource := url.Values{"resource": {""}, "scope": {ScopeHerramientas + " offline_access"}}
+	_, pedido := pedirAutorizacion(t, ts, cliente, sinResource)
+	if pedido == "" {
+		t.Fatal("con el alcance de herramientas y sin resource, se puede pedir")
+	}
+	_, out := aprobar(t, ts, pedido, "", true)
+	ru, _ := url.Parse(out["redirect"].(string))
+	c, tok := canjear(t, ts, url.Values{"grant_type": {"authorization_code"}, "code": {ru.Query().Get("code")}, "client_id": {cliente},
+		"redirect_uri": {"https://app.ejemplo/vuelta"}, "code_verifier": {verifier}})
+	if c != 200 || tok["scope"] != ScopeHerramientas {
+		t.Fatalf("canje: %d %v", c, tok)
+	}
+	if tk, _ := store.Verify(tok["access_token"].(string), "2026-11-30"); tk.Resource != ts.URL+"/herramientas/mcp" {
+		t.Fatalf("la llave es de herramientas: %+v", tk)
+	}
+	if _, p := pedirAutorizacion(t, ts, cliente, url.Values{"resource": {ts.URL + "/mcp"}, "scope": {ScopeHerramientas}}); p == "" {
+		t.Fatal("si viene el resource, manda el resource")
+	}
+	if resp, _ := pedirAutorizacion(t, ts, cliente, url.Values{"scope": {"admin"}}); !strings.Contains(resp.Header.Get("Location"), "invalid_scope") {
+		t.Fatal("un alcance que no existe es un error")
+	}
+	ambos := url.Values{"resource": {""}, "scope": {Scope + " " + ScopeHerramientas}}
+	if resp, _ := pedirAutorizacion(t, ts, cliente, ambos); !strings.Contains(resp.Header.Get("Location"), "invalid_scope") {
+		t.Fatal("una llave es para una sola cosa")
+	}
+	// Con las herramientas apagadas, ese alcance no existe.
+	ts2, _, cliente2 := armar(t)
+	if resp, _ := pedirAutorizacion(t, ts2, cliente2, sinResource); !strings.Contains(resp.Header.Get("Location"), "invalid_scope") {
+		t.Fatal("sin herramientas, el alcance no existe")
+	}
+}
