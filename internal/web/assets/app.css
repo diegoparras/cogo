@@ -979,6 +979,10 @@ canvas.graph-canvas:active { cursor: grabbing; }
 .gasto-nota { font-size: 12.5px; color: var(--muted); max-width: 640px; }
 .gasto-scroll { overflow-x: auto; max-width: 100%; }
 .gasto-scroll .gasto-tabla { min-width: 560px; }
+.precios { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px; }
+.precios-linea { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.precios-msg { font-size: 12.5px; color: var(--muted); }
+.sug-mejor { display: inline-block; margin-left: 8px; font-family: inherit; font-size: 10.5px; font-weight: 700; color: var(--ok); text-transform: uppercase; letter-spacing: .03em; }
 .mejora { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px 4px; margin-bottom: 14px; }
 .mejora-nombre { font-weight: 600; font-size: 14px; }
 .mejora-veredicto { font-size: 13px; color: var(--muted); margin: 2px 0 8px; }

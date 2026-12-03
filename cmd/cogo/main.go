@@ -70,6 +70,8 @@ func main() {
 		err = cmdInstall(args)
 	case "portero":
 		err = cmdPortero(args)
+	case "precios":
+		err = cmdPrecios(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -91,6 +93,8 @@ usage: cogo <command> [flags] [args]
 
 commands:
   init                 create a vault (index.md, log.md)
+  precios tokedex      bring model prices, with source and date, from the Tokedex catalog
+                       (Artificial Analysis) into .cogo/precios.json; never overwrites yours
   portero config       print the agentgateway config for your tools (-vault, -puerto 3000);
                        COGO_PORTERO_ADDR says where COGO listens for it
   add [file.md]        validate, color and store a note (stdin if no file)

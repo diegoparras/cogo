@@ -715,3 +715,29 @@ recursos y los metadatos (RFC 9728, RFC 8414) salen del go-sdk (`auth`,
 de seguridad externa.
 
 **C (dirección secreta):** no, para algo que guarda todo.
+
+
+---
+
+## Tokedex, de Artificial Analysis (2026-12-03)
+
+**Qué es.** Un gateway de modelos open source (MIT, v0.1.1): llaves por app y
+persona, presupuestos con alertas, reintentos y fallback, cuatro dialectos
+(OpenAI Chat y Responses, Anthropic, Gemini), muchos proveedores, y routers por
+benchmark (`aa/cheapest`, `aa/cheapest-40-intelligence`). No acepta pull
+requests. No es un tablero de datos de uso: no trae tokens por tarea ni
+comparaciones de tokenizadores.
+
+**Lo que tomamos.** Su `catalog.json`: 356 precios con la documentación de donde
+salen y la fecha de revisión (incluidos los de caché), y para 125 modelos el
+Intelligence Index, el costo y el tiempo por tarea, por nivel de esfuerzo.
+COGO trae los precios a `.cogo/precios.json` con su fuente (sin pisar los
+cargados a mano) y sugiere el ruteo con el índice y el costo por tarea. La
+unión entre nombres sigue una regla fija (`gpt-6.1-sol` ↔
+`aa-release:gpt-6-1-sol`) y se usa solo si coincide exacto.
+
+**Lo que se podría tomar después.** Tokedex detrás de la puerta de COGO: las
+IAs pasan por COGO (mide, cachea, rutea con experimento, gobierna) y COGO pasa
+a Tokedex (todos los proveedores, presupuestos). Ya funciona con
+`COGO_GW_*_URL`. No tiene un enchufe para que COGO intervenga desde adentro,
+como ExtMcp en agentgateway: por eso COGO va adelante.

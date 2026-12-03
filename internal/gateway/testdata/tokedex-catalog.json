@@ -1,0 +1,667 @@
+{
+ "note": "Muestra del catálogo de Tokedex (Artificial Analysis, MIT, https://github.com/ArtificialAnalysis/tokedex), bajada el 2026-12-03, solo para pruebas.",
+ "endpoints": [
+  {
+   "endpointId": "anthropic-messages--claude-haiku-5-5",
+   "prices": {
+    "input": "0.1",
+    "output": "0.5",
+    "cachedInput": "0.01",
+    "cacheWrite": "0.125",
+    "cacheWriteLong": "0.2",
+    "tiers": [
+     {
+      "aboveInputTokens": 100000,
+      "input": "0.5",
+      "output": "2.5",
+      "cachedInput": "0.05",
+      "cacheWrite": "0.625",
+      "cacheWriteLong": "1"
+     }
+    ],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "tiers": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "cacheWriteLong": {
+     "kind": "reviewed",
+     "documentation": "https://platform.claude.com/docs/en/about-claude/pricing",
+     "retrievedAt": "2026-10-16"
+    }
+   }
+  },
+  {
+   "endpointId": "anthropic-messages--claude-opus-5",
+   "prices": {
+    "input": "5",
+    "output": "25",
+    "cachedInput": "0.5",
+    "cacheWrite": "6.25",
+    "cacheWriteLong": "10",
+    "tiers": [],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "cacheWriteLong": {
+     "kind": "reviewed",
+     "documentation": "https://platform.claude.com/docs/en/about-claude/pricing",
+     "retrievedAt": "2026-06-24"
+    }
+   }
+  },
+  {
+   "endpointId": "anthropic-messages--claude-opus-5-5",
+   "prices": {
+    "input": "4",
+    "output": "20",
+    "cachedInput": "0.2",
+    "cacheWrite": "5",
+    "cacheWriteLong": "8",
+    "tiers": [],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "cacheWriteLong": {
+     "kind": "reviewed",
+     "documentation": "https://platform.claude.com/docs/en/about-claude/pricing",
+     "retrievedAt": "2026-10-16"
+    }
+   }
+  },
+  {
+   "endpointId": "openai-responses--gpt-6-luna",
+   "prices": {
+    "input": "0.1",
+    "output": "0.5",
+    "cachedInput": "0.01",
+    "cacheWrite": "0.125",
+    "cacheWriteLong": null,
+    "tiers": [
+     {
+      "aboveInputTokens": 272000,
+      "input": "0.2",
+      "output": "0.75",
+      "cachedInput": "0.02",
+      "cacheWrite": "0.25",
+      "cacheWriteLong": null
+     }
+    ],
+    "toolCalls": {
+     "web_search": "0.01",
+     "file_search": "0.0025"
+    }
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "tiers": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "toolCalls": {
+     "kind": "reviewed",
+     "documentation": "https://platform.openai.com/docs/pricing",
+     "retrievedAt": "2026-10-16"
+    }
+   }
+  },
+  {
+   "endpointId": "openai-responses--gpt-6-sol",
+   "prices": {
+    "input": "2",
+    "output": "10",
+    "cachedInput": "0.2",
+    "cacheWrite": "2.5",
+    "cacheWriteLong": null,
+    "tiers": [
+     {
+      "aboveInputTokens": 272000,
+      "input": "4",
+      "output": "15",
+      "cachedInput": "0.4",
+      "cacheWrite": "5",
+      "cacheWriteLong": null
+     }
+    ],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "tiers": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    }
+   }
+  },
+  {
+   "endpointId": "openai-responses--gpt-6.1-sol",
+   "prices": {
+    "input": "2",
+    "output": "10",
+    "cachedInput": "0.1",
+    "cacheWrite": "2.5",
+    "cacheWriteLong": null,
+    "tiers": [
+     {
+      "aboveInputTokens": 272000,
+      "input": "4",
+      "output": "15",
+      "cachedInput": "0.2",
+      "cacheWrite": "5",
+      "cacheWriteLong": null
+     }
+    ],
+    "toolCalls": {
+     "web_search": "0.01",
+     "file_search": "0.0025"
+    }
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "tiers": {
+     "kind": "capture",
+     "capturedAt": "2026-11-03"
+    },
+    "toolCalls": {
+     "kind": "reviewed",
+     "documentation": "https://platform.openai.com/docs/pricing",
+     "retrievedAt": "2026-10-16"
+    }
+   }
+  },
+  {
+   "endpointId": "xai-chat-completions--grok-4.5",
+   "prices": {
+    "input": "2",
+    "output": "6",
+    "cachedInput": "0.3",
+    "cacheWrite": null,
+    "cacheWriteLong": null,
+    "tiers": [
+     {
+      "aboveInputTokens": 199999,
+      "input": "4",
+      "output": "12",
+      "cachedInput": "0.6",
+      "cacheWrite": null,
+      "cacheWriteLong": null
+     }
+    ],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-12-02"
+    },
+    "tiers": {
+     "kind": "capture",
+     "capturedAt": "2026-12-02"
+    }
+   }
+  },
+  {
+   "endpointId": "amazon-bedrock-invoke-messages--global.anthropic.claude-opus-5-5",
+   "prices": {
+    "input": "4",
+    "output": "20",
+    "cachedInput": "0.2",
+    "cacheWrite": "5",
+    "cacheWriteLong": null,
+    "tiers": [],
+    "toolCalls": {}
+   },
+   "sources": {
+    "rates": {
+     "kind": "capture",
+     "capturedAt": "2026-11-27"
+    }
+   }
+  }
+ ],
+ "models": [
+  {
+   "modelId": "aa-release:claude-haiku-5-5",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 29.9,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.15856"
+     },
+     "timePerTask": {
+      "seconds": 308.7
+     }
+    },
+    {
+     "variantId": "low",
+     "effort": "low",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 18.6,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.043758"
+     },
+     "timePerTask": {
+      "seconds": 111.8
+     }
+    },
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 36.5,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.411007"
+     },
+     "timePerTask": {
+      "seconds": 617
+     }
+    },
+    {
+     "variantId": "medium",
+     "effort": "medium",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 24.6,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.091765"
+     },
+     "timePerTask": {
+      "seconds": 206.7
+     }
+    },
+    {
+     "variantId": "xhigh",
+     "effort": "xhigh",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 34.6,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.248361"
+     },
+     "timePerTask": {
+      "seconds": 467.9
+     }
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:claude-opus-5",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": null,
+     "costPerTask": null,
+     "timePerTask": null
+    },
+    {
+     "variantId": "low",
+     "effort": "low",
+     "reasoning": true,
+     "intelligenceIndex": null,
+     "costPerTask": null,
+     "timePerTask": null
+    },
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 44.2,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "11.821496"
+     },
+     "timePerTask": {
+      "seconds": 1380.4
+     }
+    },
+    {
+     "variantId": "medium",
+     "effort": "medium",
+     "reasoning": true,
+     "intelligenceIndex": null,
+     "costPerTask": null,
+     "timePerTask": null
+    },
+    {
+     "variantId": "xhigh",
+     "effort": "xhigh",
+     "reasoning": true,
+     "intelligenceIndex": null,
+     "costPerTask": null,
+     "timePerTask": null
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:claude-opus-5-5",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 51.8,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "3.464565"
+     },
+     "timePerTask": {
+      "seconds": 462.8
+     }
+    },
+    {
+     "variantId": "low",
+     "effort": "low",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 34.8,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.975466"
+     },
+     "timePerTask": {
+      "seconds": 144.6
+     }
+    },
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 59.1,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "10.036202"
+     },
+     "timePerTask": {
+      "seconds": 1133.8
+     }
+    },
+    {
+     "variantId": "medium",
+     "effort": "medium",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 48.2,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "2.450998"
+     },
+     "timePerTask": {
+      "seconds": 336.1
+     }
+    },
+    {
+     "variantId": "xhigh",
+     "effort": "xhigh",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 57.4,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "6.047072"
+     },
+     "timePerTask": {
+      "seconds": 782.5
+     }
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:gpt-6-1-sol",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 50.3,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.590985"
+     },
+     "timePerTask": {
+      "seconds": 366.7
+     }
+    },
+    {
+     "variantId": "low",
+     "effort": "low",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 34.8,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.161474"
+     },
+     "timePerTask": {
+      "seconds": 119.6
+     }
+    },
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 54.6,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "1.272063"
+     },
+     "timePerTask": {
+      "seconds": 1054.5
+     }
+    },
+    {
+     "variantId": "medium",
+     "effort": "medium",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 46.3,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.35939"
+     },
+     "timePerTask": {
+      "seconds": 284.7
+     }
+    },
+    {
+     "variantId": "xhigh",
+     "effort": "xhigh",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 52.5,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.763995"
+     },
+     "timePerTask": {
+      "seconds": 446.3
+     }
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:gpt-6-luna",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 21.4,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.072948"
+     },
+     "timePerTask": {
+      "seconds": 204
+     }
+    },
+    {
+     "variantId": "low",
+     "effort": "low",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 9.7,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.005115"
+     },
+     "timePerTask": {
+      "seconds": 21.9
+     }
+    },
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 27.9,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.151956"
+     },
+     "timePerTask": {
+      "seconds": 464.1
+     }
+    },
+    {
+     "variantId": "medium",
+     "effort": "medium",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 18.5,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.042202"
+     },
+     "timePerTask": {
+      "seconds": 131.7
+     }
+    },
+    {
+     "variantId": "non-reasoning",
+     "effort": null,
+     "reasoning": false,
+     "intelligenceIndex": {
+      "value": 9.4,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.071417"
+     },
+     "timePerTask": {
+      "seconds": 67.8
+     }
+    },
+    {
+     "variantId": "xhigh",
+     "effort": "xhigh",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 23.5,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "0.104093"
+     },
+     "timePerTask": {
+      "seconds": 285.7
+     }
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:gpt-6-sol",
+   "variants": [
+    {
+     "variantId": "max",
+     "effort": "max",
+     "reasoning": true,
+     "intelligenceIndex": {
+      "value": 44.2,
+      "estimated": false
+     },
+     "costPerTask": {
+      "usd": "2.4658"
+     },
+     "timePerTask": {
+      "seconds": 369
+     }
+    }
+   ]
+  },
+  {
+   "modelId": "aa-release:grok-4-5",
+   "variants": [
+    {
+     "variantId": "high",
+     "effort": "high",
+     "reasoning": true,
+     "intelligenceIndex": null,
+     "costPerTask": null,
+     "timePerTask": null
+    }
+   ]
+  }
+ ]
+}

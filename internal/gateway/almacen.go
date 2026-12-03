@@ -72,6 +72,11 @@ type Precio struct {
 	Salida         float64 `json:"salida"`
 	CacheLectura   float64 `json:"cache_lectura"`
 	CacheEscritura float64 `json:"cache_escritura"`
+	// De dónde salió. Vacío: lo cargó la persona a mano. "tokedex": del
+	// catálogo de Artificial Analysis, con su documentación y su fecha.
+	Fuente        string `json:"fuente,omitempty"`
+	Documentacion string `json:"documentacion,omitempty"`
+	Revisado      string `json:"revisado,omitempty"`
 }
 
 // LeerPrecios lee .cogo/precios.json: {"prefijo-del-modelo": {...}}. COGO no

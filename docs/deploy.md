@@ -469,9 +469,17 @@ Cada herramienta apunta a la puerta y usa **su token de COGO** como llave:
 - **Solo números.** No se guarda ni el pedido ni la respuesta: una línea por pedido
   en `.cogo/gateway/AAAA-MM.jsonl`.
 - **Precios.** COGO no los trae de fábrica: cambian, y un precio inventado es un
-  ahorro inventado. Cargalos en `.cogo/precios.json`, en dólares por millón de
-  tokens, con el prefijo del modelo:
-  `{"claude-sonnet": {"entrada": 3, "salida": 15, "cache_lectura": 0.3, "cache_escritura": 3.75}}`.
+  ahorro inventado. Dos caminos:
+  - **De Tokedex** (catálogo de Artificial Analysis, MIT): botón *Traer precios
+    de Tokedex* en Gasto, o `cogo precios tokedex -vault /vault` (con `-archivo
+    catalog.json` si el servidor no sale a internet). Cada precio queda con su
+    fuente y su fecha de revisión. Solo de Anthropic, OpenAI y xAI directo: un
+    revendedor (Bedrock, Azure, OpenRouter) cobra otro precio. `COGO_TOKEDEX_URL`
+    cambia de dónde se baja.
+  - **A mano**, en `.cogo/precios.json`, en dólares por millón de tokens, con el
+    prefijo del modelo:
+    `{"claude-sonnet": {"entrada": 3, "salida": 15, "cache_lectura": 0.3, "cache_escritura": 3.75}}`.
+    Un precio cargado a mano no se pisa nunca al traer los de Tokedex.
 - **La única modificación.** A un pedido estilo OpenAI con stream le agrega
   `stream_options.include_usage`: sin eso, el proveedor no informa el uso.
 - **Nunca queda abierta.** Gasta tus llaves: fuera de loopback necesita
@@ -495,7 +503,12 @@ en vez de adivinar. Recién cuando dice «conviene», pasala a `encendido`.
   marca (Claude Code lo hace), COGO no toca nada.
 - **Lo simple, al modelo barato** (`puerta.ruteo`). Necesita un mapa en
   `.cogo/ruteo.json`, del modelo caro al barato:
-  `{"claude-opus-5-5": "claude-haiku-5-5"}`. Un juez lee **solo el último
+  `{"claude-opus-5-5": "claude-haiku-5-5"}`. Con los precios de Tokedex
+  traídos, la pestaña Gasto **sugiere** el mapa: para cada modelo que usás, los
+  más baratos del mismo proveedor que rinden al menos la mitad en el
+  Intelligence Index de Artificial Analysis, con su costo por tarea; *Probar con
+  lo simple* agrega la regla. Si uno es más inteligente **y** más barato, lo
+  marca: ahí conviene cambiar el modelo en la herramienta, no rutear. Un juez lee **solo el último
   mensaje** y, si dice «simple» con la seguridad mínima
   (`puerta.ruteo_confianza`, 80% por defecto), el pedido va al barato. Si duda,
   tarda más de 3 segundos o falla, va el modelo pedido. El juez (`puerta.juez`)

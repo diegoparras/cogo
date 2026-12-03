@@ -1056,9 +1056,9 @@ async function renderGasto(main) {
   tarjeta(entradaTotal ? Math.round(100 * t.cache_lectura / entradaTotal) + "%" : "—", "de la entrada salió del caché");
   tarjeta(fmtNum(t.salida), "tokens escritos por los modelos");
   main.appendChild(tarjetas);
-  if (res.sin_precio && res.sin_precio.length) {
-    main.appendChild(el("p", "gasto-nota", "Sin precio cargado: " + res.sin_precio.join(", ") + ". Para ver dólares, cargá los precios en .cogo/precios.json del vault (dólares por millón de tokens). COGO no los inventa."));
-  }
+  const preciosBox = el("div", "precios");
+  main.appendChild(preciosBox);
+  renderPrecios(preciosBox, res.sin_precio || []);
   const tabla = (titulo, grupos, etiqueta) => {
     const filas = Object.entries(grupos || {}).sort((a, b) => b[1].pedidos - a[1].pedidos);
     if (!filas.length) return;
@@ -1074,8 +1074,97 @@ async function renderGasto(main) {
   };
   tabla("Por modelo", res.por_modelo, k => k || "(sin modelo)");
   tabla("Por quién", res.por_quien, k => k === "cogo:consenso" ? "COGO (segunda opinión)" : (k || "local").replace(/^(token|oauth):/, ""));
+  const sugBox = el("div", "sugerencias");
+  main.appendChild(sugBox);
+  renderSugerencias(sugBox);
   renderMejoras(main, res.mejoras || []);
   if (!t.pedidos) main.appendChild(el("div", "empty", "Todavía no pasó ningún pedido por la puerta. Conectá una herramienta desde el asistente o desde Conexiones MCP."));
+}
+
+// renderPrecios: de dónde salen los dólares. COGO no inventa precios: o los
+// cargaste vos, o vienen del catálogo de Tokedex (Artificial Analysis), cada
+// uno con su fuente y su fecha.
+async function renderPrecios(box, sinPrecio) {
+  const r = await apiOrError("/api/gasto/precios");
+  box.innerHTML = "";
+  const ps = (r.ok && r.precios) || [];
+  const deTokedex = ps.filter(p => p.fuente === "tokedex");
+  const aMano = ps.length - deTokedex.length;
+  const fecha = deTokedex.map(p => p.revisado || "").sort().pop();
+  const linea = el("div", "precios-linea");
+  let txt = ps.length ? ps.length + " precios" : "Todavía no hay precios";
+  if (deTokedex.length) txt += " · " + deTokedex.length + " de Tokedex (Artificial Analysis)" + (fecha ? ", revisión más reciente " + fecha : "");
+  if (aMano) txt += " · " + aMano + " cargados por vos";
+  linea.appendChild(el("span", null, txt));
+  const b = el("button", "mini ghost", deTokedex.length ? "Actualizar de Tokedex" : "Traer precios de Tokedex");
+  const msg = el("span", "precios-msg");
+  b.addEventListener("click", async () => {
+    b.disabled = true; msg.textContent = "Bajando el catálogo…";
+    const x = await apiOrError("/api/gasto/precios", { method: "POST" });
+    b.disabled = false;
+    if (!x.ok) { msg.textContent = x.error || "No se pudo."; return; }
+    const i = x.importacion;
+    msg.textContent = i.agregados + " nuevos, " + i.actualizados + " actualizados" + (i.respetados && i.respetados.length ? ", " + i.respetados.length + " tuyos sin tocar" : "") + ".";
+    setTimeout(render, 900);
+  });
+  linea.appendChild(b); linea.appendChild(msg);
+  box.appendChild(linea);
+  if (sinPrecio.length) {
+    box.appendChild(el("p", "gasto-nota", "Sin precio: " + sinPrecio.join(", ") + ". Traelos de Tokedex o cargalos en .cogo/precios.json (dólares por millón de tokens). COGO no los inventa."));
+  }
+  box.appendChild(el("p", "gasto-nota", "Los precios de Tokedex dicen de dónde salen y cuándo se revisaron; los que cargaste vos no se tocan nunca. Solo de Anthropic, OpenAI y xAI directo: un revendedor cobra otro precio."));
+}
+
+// renderSugerencias: para los modelos que usás, cuáles más baratos del mismo
+// proveedor rinden parecido en el Intelligence Index de Artificial Analysis.
+// Un benchmark no son tus tareas: por eso se prueba en experimento.
+async function renderSugerencias(box, aviso) {
+  const r = await apiOrError("/api/gasto/sugerencias");
+  box.innerHTML = "";
+  if (!r.ok || r.sin_catalogo) return;
+  box.appendChild(el("h3", "deidad-h3", "Modelos más baratos para probar"));
+  if (aviso) box.appendChild(el("div", "asis-msg good", aviso));
+  const ss = r.sugerencias || [];
+  if (!ss.length) {
+    box.appendChild(el("p", "gasto-nota", r.usados ? "Para los modelos que usaste no hay uno más barato del mismo proveedor que rinda al menos la mitad en el índice." : "Cuando pasen pedidos por la puerta, acá aparecen sugerencias para los modelos que uses."));
+    return;
+  }
+  box.appendChild(el("p", "gasto-nota", "Según Artificial Analysis: Intelligence Index (0 a 100) y lo que cuesta una tarea de ese índice. Un benchmark no son tus tareas: «Probar con lo simple» manda a ese modelo solo los pedidos que un juez ve simples, y en experimento la pestaña compara con tus números."));
+  const usd = n => "US$ " + n.toLocaleString("es-AR", { maximumFractionDigits: 3 });
+  ss.forEach(s => {
+    const card = el("div", "mejora");
+    card.appendChild(el("div", "mejora-nombre", s.modelo));
+    card.appendChild(el("div", "mejora-veredicto", "índice " + s.inteligencia.toLocaleString("es-AR") + " · " + usd(s.costo_tarea_usd) + " por tarea" + (s.ya_ruteado ? " · lo simple ya va a " + s.ya_ruteado : "")));
+    const scroll = el("div", "gasto-scroll");
+    const tb = el("table", "gasto-tabla");
+    const h = el("tr"); ["en su lugar", "índice", "por tarea", "ahorro", ""].forEach(x => h.appendChild(el("th", null, x))); tb.appendChild(h);
+    s.candidatos.forEach(c => {
+      const f = el("tr");
+      const nombre = el("td");
+      nombre.appendChild(el("span", null, c.modelo));
+      if (c.mejor) nombre.appendChild(el("span", "sug-mejor", "más inteligente y más barato"));
+      f.appendChild(nombre);
+      [c.inteligencia.toLocaleString("es-AR") + (c.estimado ? " (est.)" : ""), usd(c.costo_tarea_usd), Math.round(c.ahorro * 100) + "%"].forEach(x => f.appendChild(el("td", null, x)));
+      const td = el("td");
+      const ya = s.ya_ruteado === c.modelo;
+      const b = el("button", "mini ghost", ya ? "Quitar" : "Probar con lo simple");
+      b.addEventListener("click", async () => {
+        const x = await apiOrError("/api/gasto/ruteo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modelo: s.modelo, destino: ya ? "" : c.modelo }) });
+        if (!x.ok) { b.textContent = x.error || "No se pudo"; return; }
+        let aviso = "";
+        if (!ya) aviso = x.modo === "experimento" || x.modo === "encendido"
+          ? "Listo: lo simple de " + s.modelo + " va a " + c.modelo + " (ruteo en " + x.modo + ")."
+          : "Listo. El ruteo está apagado: ponelo en «experimento» en el modo deidad (La puerta) para que empiece a probarse.";
+        renderSugerencias(box, aviso);
+      });
+      td.appendChild(b); f.appendChild(td);
+      tb.appendChild(f);
+    });
+    scroll.appendChild(tb);
+    card.appendChild(scroll);
+    if (s.candidatos.some(c => c.mejor)) card.appendChild(el("p", "gasto-nota", "Si uno es más inteligente y más barato, quizá no haga falta rutear: conviene cambiar el modelo en la herramienta."));
+    box.appendChild(card);
+  });
 }
 
 // renderMejoras muestra cada mejora en experimento: la mitad de los pedidos

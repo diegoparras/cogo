@@ -76,6 +76,8 @@ mitad sin ella, y la pestaña Gasto compara costo, caché, errores y respuestas
 cortadas, con un veredicto que no opina con menos de 30 pedidos por grupo. Dos
 mejoras: caché automático para Anthropic, y ruteo de lo simple a un modelo
 barato con juez (Jev o un modelo vía `COGO_LLM_*`, por ejemplo Ollama).
+Precios con fuente y sugerencias de ruteo desde el catálogo de Tokedex
+(Artificial Analysis): destraba la comparación, que sin precios no opinaba.
 *Pendiente:* Decisions de OpenAI, hasta que publiquen la forma del pedido. El
 filtro de contexto queda **desaconsejado dentro de la puerta**: rompe el caché
 y arriesga sacar algo necesario. La mejor palanca es la cabeza (que el modelo
