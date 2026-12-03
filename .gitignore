@@ -19,3 +19,6 @@ vault/.cogo/
 # ajenas y desactualizadas desde el primer día.
 vault/*.md
 !vault/fisherboy-*.md
+
+# Copias empaquetadas de los commits (bundle y parches) para mandar como archivo.
+entrega/
