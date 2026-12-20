@@ -386,3 +386,29 @@ func TestVinculoSiFallaElGuardadoVuelveAtras(t *testing.T) {
 		t.Fatalf("el disco tendría que haber vuelto atrás: %+v", g)
 	}
 }
+
+func TestVinculoGuardaCuandoSeAcepto(t *testing.T) {
+	e, _, _ := nuevo(t)
+	trio(t, e)
+	v, _ := e.ProponerVinculo("ana@x.com", "ana", "bea")
+	if v.LlegoAActivo() {
+		t.Fatal("recién propuesto no llegó a activo")
+	}
+	if err := e.ResponderVinculo("bea@x.com", v.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CortarVinculo("ana@x.com", v.ID); err != nil {
+		t.Fatal(err)
+	}
+	lista := e.VinculosDe("ana")
+	if len(lista) != 1 || lista[0].Estado != VinculoCortado || lista[0].AceptadoEl == "" || !lista[0].LlegoAActivo() {
+		t.Fatalf("cortado, pero se acordaba de que se aceptó: %+v", lista)
+	}
+	w, _ := e.ProponerVinculo("ana@x.com", "ana", "caro")
+	_ = e.CortarVinculo("ana@x.com", w.ID)
+	for _, x := range e.VinculosDe("caro") {
+		if x.ID == w.ID && x.LlegoAActivo() {
+			t.Fatal("uno retirado antes de aceptarse nunca fue activo")
+		}
+	}
+}

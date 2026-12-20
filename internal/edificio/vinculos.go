@@ -26,7 +26,14 @@ type Vinculo struct {
 	PropuestoPor  string `json:"propuesto_por"`
 	RespondidoPor string `json:"respondido_por,omitempty"`
 	El            string `json:"el"`
+	// AceptadoEl es cuándo la otra punta lo aceptó. Se conserva al cortarlo: dice que las dos oficinas llegaron a
+	// conocerse, aunque el vínculo ya no esté.
+	AceptadoEl string `json:"aceptado_el,omitempty"`
 }
+
+// LlegoAActivo dice si el vínculo alguna vez estuvo activo (los de antes del campo AceptadoEl se reconocen por
+// seguir activos).
+func (v Vinculo) LlegoAActivo() bool { return v.AceptadoEl != "" || v.Estado == VinculoActivo }
 
 var (
 	ErrVinculoNoExiste     = errors.New("Ese vínculo no existe.")
@@ -137,7 +144,7 @@ func (e *Edificio) ResponderVinculo(correo, vinculoID string, acepta bool) error
 			v.Estado = VinculoRechazado
 			return []entrada{ent(correo, "vinculo.rechazar", b.ID, v.nota())}, nil
 		}
-		v.Estado = VinculoActivo
+		v.Estado, v.AceptadoEl = VinculoActivo, e.ts()
 		return []entrada{ent(correo, "vinculo.aceptar", b.ID, v.nota())}, nil
 	})
 }

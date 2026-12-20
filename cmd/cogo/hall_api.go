@@ -615,7 +615,11 @@ func (h *hallAPI) actuarComo(a actor) string {
 // anotarRaiz deja en la auditoría, después de una acción lograda, que la hizo la llave raíz (y como quién).
 func (h *hallAPI) anotarRaiz(a actor, como, que, oficina, sobre string) {
 	if a.raiz {
-		h.p.Edificio.Registrar("raíz (como "+como+")", "hall.raiz."+que, oficina, sobre)
+		quien := "raíz"
+		if como != "" {
+			quien += " (como " + como + ")"
+		}
+		h.p.Edificio.Registrar(quien, "hall.raiz."+que, oficina, sobre)
 	}
 }
 
@@ -803,7 +807,10 @@ func (h *hallAPI) vinculos(w http.ResponseWriter, r *http.Request, a actor, id s
 	hallJSON(w, http.StatusOK, map[string]any{"vinculos": out})
 }
 
-// vistaVinculo muestra el vínculo desde la oficina `desde`: la otra punta, y qué puede hacer su titular.
+// vistaVinculo muestra el vínculo desde la oficina `desde`: la otra punta, y qué puede hacer su titular. Quien
+// propuso (la punta A) ve el nombre de la otra oficina sólo si el vínculo llegó a estar activo alguna vez, aunque
+// después se haya cortado; si no, ve la dirección que escribió. Así proponer y cortar no sirve para averiguar cómo
+// se llama una oficina ajena. La punta B sí ve el nombre de A: A se dio a conocer al proponer.
 func (h *hallAPI) vistaVinculo(v edificio.Vinculo, desde string, titular bool, quien func(string) personaVista) map[string]any {
 	otra := v.A
 	if v.A == desde {
@@ -811,9 +818,7 @@ func (h *hallAPI) vistaVinculo(v edificio.Vinculo, desde string, titular bool, q
 	}
 	vivo := v.Estado == edificio.VinculoPropuesto || v.Estado == edificio.VinculoActivo
 	ref := h.refOficina(otra)
-	if v.A == desde && v.Estado == edificio.VinculoPropuesto {
-		// Mientras la otra punta no acepta, de ella se ve sólo la dirección que se escribió: así proponer un vínculo
-		// no sirve para averiguar cómo se llama una oficina ajena.
+	if v.A == desde && !v.LlegoAActivo() {
 		ref = oficinaRef{ID: otra, Nombre: otra}
 	}
 	return map[string]any{"id": v.ID, "otra": ref, "estado": v.Estado, "lo_propuse_yo_aca": v.A == desde,

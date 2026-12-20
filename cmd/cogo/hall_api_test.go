@@ -850,3 +850,39 @@ func TestLimiteDelHallContestaEnJSON(t *testing.T) {
 		t.Fatalf("esperaba JSON en castellano: %q %s", rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 }
+
+// Cortar, rechazar o cerrar no deja ver el nombre de una oficina ajena que nunca aceptó; si llegó a estar activo, sí.
+func TestVinculoCortadoNoDelataElNombre(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	e.agregar(t, "bea@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa Secreta de Ana", "")
+	taller := e.compartida(t, "bea@x.com", "Taller", "")
+	ver := func() string { return e.api("GET", "oficinas/"+taller+"/vinculos", "", "bea@x.com").Body.String() }
+	proponer := func() string {
+		rec := e.api("POST", "oficinas/"+taller+"/vinculos", `{"hacia":"`+casa+`"}`, "bea@x.com")
+		quiero(t, rec, 201)
+		var v struct{ ID string }
+		decodificar(t, rec, &v)
+		return v.ID
+	}
+	// (a) propone, corta su propia propuesta.
+	id := proponer()
+	quiero(t, e.api("POST", "vinculos/"+id+"/cortar", `{}`, "bea@x.com"), 200)
+	if strings.Contains(ver(), "Secreta") {
+		t.Fatalf("cortada la propia propuesta: %s", ver())
+	}
+	// (b) propone, la otra rechaza.
+	id = proponer()
+	quiero(t, e.api("POST", "vinculos/"+id+"/responder", `{"acepta":false}`, "ana@x.com"), 200)
+	if strings.Contains(ver(), "Secreta") {
+		t.Fatalf("rechazada: %s", ver())
+	}
+	// (c) propone, acepta, corta: ya la conoció.
+	id = proponer()
+	quiero(t, e.api("POST", "vinculos/"+id+"/responder", `{"acepta":true}`, "ana@x.com"), 200)
+	quiero(t, e.api("POST", "vinculos/"+id+"/cortar", `{}`, "bea@x.com"), 200)
+	if !strings.Contains(ver(), "Secreta") {
+		t.Fatalf("aceptado y cortado: ya conoció el nombre: %s", ver())
+	}
+}
