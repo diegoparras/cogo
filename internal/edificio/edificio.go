@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,6 +132,9 @@ type Edificio struct {
 	deshacer []func() // efectos en disco de la operación en curso, para volver atrás si falla
 }
 
+// escribir es la escritura atómica a disco; es una variable para que las pruebas puedan hacerla fallar.
+var escribir = atomico.Escribir
+
 // Abrir lee el edificio de o.Dir. Sin archivos, arranca vacío.
 func Abrir(o Opciones) (*Edificio, error) {
 	if strings.TrimSpace(o.Dir) == "" {
@@ -206,7 +210,7 @@ func (e *Edificio) guardar() error {
 		if err != nil {
 			return err
 		}
-		if err := atomico.Escribir(filepath.Join(e.dir, par.nombre), b, 0o600); err != nil {
+		if err := escribir(filepath.Join(e.dir, par.nombre), b, 0o600); err != nil {
 			return err
 		}
 	}
@@ -244,10 +248,16 @@ func (e *Edificio) cambiar(fn func() ([]entrada, error)) error {
 			e.deshacer[i]()
 		}
 		e.deshacer = nil
+		// El guardado pudo quedar a medias (un archivo nuevo y otro viejo): se vuelve a guardar lo anterior.
+		_ = e.guardar()
 		return err
 	}
 	e.deshacer = nil
-	return e.anotar(ents...)
+	// El cambio ya está hecho: un fallo de la auditoría no lo deshace ni se presenta como fallo suyo.
+	if err := e.anotar(ents...); err != nil {
+		log.Printf("edificio: no se pudo anotar en la auditoría: %v", err)
+	}
+	return nil
 }
 
 func (e *Edificio) ts() string { return e.ahora().UTC().Format(time.RFC3339) }

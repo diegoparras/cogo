@@ -302,7 +302,7 @@ func TestCierreEsperaATodas(t *testing.T) {
 	e.CambiarPapel("ana@x.com", d.ID, "luis@x.com", PapelTitular)
 	e.PedirCierre("ana@x.com", d.ID)
 	r.pasan(dias(8))
-	if ids := e.Vencer(); len(ids) != 0 {
+	if ids, _ := e.Vencer(); len(ids) != 0 {
 		t.Fatalf("no se borró nada: %v", ids)
 	}
 	if o, _ := e.Oficina(d.ID); o.Cierre != nil {
@@ -319,6 +319,10 @@ func TestReabrirDentroDe30(t *testing.T) {
 	persona(t, e, "ana@x.com")
 	persona(t, e, "luis@x.com")
 	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	nota := filepath.Join(dir, "oficinas", c.ID, "nota.md")
+	if err := os.WriteFile(nota, []byte("mis notas"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	e.Irse("ana@x.com", c.ID)
 	carpeta := filepath.Join(dir, "cerradas", c.ID+"-20261201")
 	if !existe(carpeta) {
@@ -334,6 +338,12 @@ func TestReabrirDentroDe30(t *testing.T) {
 	if o, _ := e.Oficina(c.ID); o.CerradaEl != "" || !existe(filepath.Join(dir, "oficinas", c.ID)) {
 		t.Fatal("tendría que estar abierta y con su carpeta")
 	}
+	if b, err := os.ReadFile(nota); err != nil || string(b) != "mis notas" {
+		t.Fatalf("las notas tienen que volver: %q %v", b, err)
+	}
+	if es, _ := os.ReadDir(filepath.Join(dir, "cerradas")); len(es) != 0 {
+		t.Fatalf("cerradas/ tendría que quedar vacía: %v", es)
+	}
 	if _, ok := e.PapelEn("ana@x.com", c.ID); !ok {
 		t.Fatal("ana vuelve a ser titular")
 	}
@@ -344,7 +354,7 @@ func TestReabrirDentroDe30(t *testing.T) {
 	if err := e.Reabrir("ana@x.com", c.ID); !errors.Is(err, ErrNoExiste) {
 		t.Fatalf("a los 31 no se reabre: %v", err)
 	}
-	if ids := e.Vencer(); len(ids) != 1 || ids[0] != c.ID {
+	if ids, _ := e.Vencer(); len(ids) != 1 || ids[0] != c.ID {
 		t.Fatalf("Vencer: %v", ids)
 	}
 	if _, ok := e.Oficina(c.ID); ok {
@@ -423,6 +433,10 @@ func TestSacarPersona(t *testing.T) {
 func TestVuelveDentroDe30(t *testing.T) {
 	e, r, dir := nuevo(t)
 	persona(t, e, "ana@x.com")
+	nota := filepath.Join(dir, "oficinas", "ana", "nota.md")
+	if err := os.WriteFile(nota, []byte("mis notas"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	e.SacarPersona("diego@x.com", "ana@x.com")
 	r.pasan(dias(10))
 	p, err := e.AgregarPersona("diego@x.com", "ana@x.com", "Ana")
@@ -434,6 +448,12 @@ func TestVuelveDentroDe30(t *testing.T) {
 	}
 	if p, _ := e.PapelEn("ana@x.com", "ana"); p != PapelTitular {
 		t.Fatal("ana vuelve a ser titular de la suya")
+	}
+	if b, err := os.ReadFile(nota); err != nil || string(b) != "mis notas" {
+		t.Fatalf("las notas tienen que volver: %q %v", b, err)
+	}
+	if es, _ := os.ReadDir(filepath.Join(dir, "cerradas")); len(es) != 0 {
+		t.Fatalf("cerradas/ tendría que quedar vacía: %v", es)
 	}
 
 	// A los 40 días, otra.
@@ -493,7 +513,7 @@ func TestNoSeMueveLaCarpetaDeAfuera(t *testing.T) {
 	}
 	e.PedirCierre("ana@x.com", "raiz")
 	r.pasan(dias(31))
-	if ids := e.Vencer(); len(ids) != 1 || ids[0] != "raiz" {
+	if ids, _ := e.Vencer(); len(ids) != 1 || ids[0] != "raiz" {
 		t.Fatalf("Vencer: %v", ids)
 	}
 	if !existe(filepath.Join(afuera, "nota.md")) {
@@ -596,5 +616,141 @@ func TestConcurrente(t *testing.T) {
 	e2, err := Abrir(Opciones{Dir: dir})
 	if err != nil || len(e2.Oficinas()) != 24 {
 		t.Fatalf("%v %d", err, len(e2.Oficinas()))
+	}
+}
+
+func TestSacarPersonaLaSacaDeLasCerradas(t *testing.T) {
+	e, _, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	e.Invitar("ana@x.com", c.ID, "luis@x.com")
+	e.ResponderInvitacion("luis@x.com", c.ID, true)
+	e.CambiarPapel("ana@x.com", c.ID, "luis@x.com", PapelTitular)
+	e.PedirCierre("ana@x.com", c.ID)
+	if cerrada, _ := e.PedirCierre("luis@x.com", c.ID); !cerrada {
+		t.Fatal("tendría que haberse cerrado")
+	}
+	if err := e.SacarPersona("diego@x.com", "luis@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := e.Oficina(c.ID)
+	if indiceMiembro(&o, "luis@x.com") >= 0 {
+		t.Fatal("luis tendría que haber salido también de la cerrada")
+	}
+	if err := e.Reabrir("ana@x.com", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.PapelEn("luis@x.com", c.ID); ok {
+		t.Fatal("luis no vuelve a entrar")
+	}
+	// Vuelve meses después: sin invitación no tiene nada.
+	persona(t, e, "luis@x.com")
+	if _, ok := e.PapelEn("luis@x.com", c.ID); ok {
+		t.Fatal("luis tendría que necesitar invitación")
+	}
+	if cerrada, _ := e.PedirCierre("ana@x.com", c.ID); !cerrada {
+		t.Fatal("ana sola tendría que poder cerrar")
+	}
+}
+
+func TestReabrirDescartaALosQueYaNoEstan(t *testing.T) {
+	e, _, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	e.Irse("ana@x.com", c.ID)
+	e.mu.Lock()
+	o := e.buscar(c.ID)
+	o.Miembros = append(o.Miembros, Miembro{Correo: "fantasma@x.com", Papel: PapelTitular, Desde: e.ts()})
+	e.mu.Unlock()
+	if err := e.Reabrir("ana@x.com", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.PapelEn("fantasma@x.com", c.ID); ok {
+		t.Fatal("quien no está en el edificio no vuelve")
+	}
+}
+
+func TestGuardadoAMediasVuelveAlEstadoAnterior(t *testing.T) {
+	e, _, dir := nuevo(t)
+	persona(t, e, "ana@x.com")
+	falla := true
+	original := escribir
+	escribir = func(p string, b []byte, m os.FileMode) error {
+		if falla && filepath.Base(p) == "personas.json" {
+			return errors.New("disco lleno")
+		}
+		return original(p, b, m)
+	}
+	defer func() { escribir = original }()
+
+	if _, err := e.AgregarPersona("diego@x.com", "luis@x.com", "Luis"); err == nil {
+		t.Fatal("tendría que fallar")
+	}
+	if e.EsPersona("luis@x.com") {
+		t.Fatal("la memoria tendría que haber vuelto atrás")
+	}
+	if existe(filepath.Join(dir, "oficinas", "luis")) {
+		t.Fatal("la carpeta nueva tendría que haberse sacado")
+	}
+	falla = false
+	e2, err := Abrir(Opciones{Dir: dir, Admins: []string{"diego@x.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e2.Oficina("luis"); ok || e2.EsPersona("luis@x.com") || len(e2.Oficinas()) != 1 {
+		t.Fatalf("el disco tendría que tener el estado anterior: %+v", e2.Oficinas())
+	}
+}
+
+func TestFalloDeAuditoriaNoDeshaceNiFalla(t *testing.T) {
+	e, _, dir := nuevo(t)
+	if err := os.Mkdir(filepath.Join(dir, "auditoria.jsonl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.AgregarPersona("diego@x.com", "ana@x.com", "Ana")
+	if err != nil || p.Correo != "ana@x.com" {
+		t.Fatalf("la operación salió bien: %v %+v", err, p)
+	}
+	if !e.EsPersona("ana@x.com") {
+		t.Fatal("el cambio tiene que quedar")
+	}
+}
+
+func TestVencerBarreLasCarpetasSinRegistro(t *testing.T) {
+	e, r, dir := nuevo(t)
+	persona(t, e, "ana@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	e.Irse("ana@x.com", c.ID)
+	huerfana := filepath.Join(dir, "cerradas", "vieja-20200101")
+	if err := os.MkdirAll(huerfana, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.pasan(dias(31))
+	ids, err := e.Vencer()
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("%v %v", ids, err)
+	}
+	if es, _ := os.ReadDir(filepath.Join(dir, "cerradas")); len(es) != 0 {
+		t.Fatalf("tendría que quedar vacía: %v", es)
+	}
+}
+
+func TestPedidoDeCierreVencidoNoSuma(t *testing.T) {
+	e, r, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	e.Invitar("ana@x.com", c.ID, "luis@x.com")
+	e.ResponderInvitacion("luis@x.com", c.ID, true)
+	e.CambiarPapel("ana@x.com", c.ID, "luis@x.com", PapelTitular)
+	e.PedirCierre("ana@x.com", c.ID)
+	r.pasan(dias(8))
+	// Sin llamar a Vencer: la confirmación de Ana de hace 8 días no vale.
+	if cerrada, err := e.PedirCierre("luis@x.com", c.ID); err != nil || cerrada {
+		t.Fatalf("no tendría que cerrar: %v %v", cerrada, err)
+	}
+	if cerrada, _ := e.PedirCierre("ana@x.com", c.ID); !cerrada {
+		t.Fatal("con las dos vigentes sí cierra")
 	}
 }

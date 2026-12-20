@@ -1,6 +1,7 @@
 package edificio
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -165,6 +166,15 @@ func (e *Edificio) mover(o *Oficina, de, hasta string) error {
 	return nil
 }
 
+// crearCarpeta crea la carpeta de una oficina nueva y deja anotado cómo sacarla si la operación falla.
+func (e *Edificio) crearCarpeta(carpeta string) error {
+	if err := os.MkdirAll(carpeta, 0o755); err != nil {
+		return err
+	}
+	e.deshacer = append(e.deshacer, func() { _ = os.Remove(carpeta) })
+	return nil
+}
+
 // cerrar deja la oficina cerrada: carpeta a cerradas/<id>-<AAAAMMDD>, sin invitaciones ni pedido.
 // Los miembros quedan: los que eran titulares la pueden reabrir durante 30 días.
 // Acá van a engancharse revocar sus llaves (tarea 5) y cortar sus vínculos (tarea 6).
@@ -225,7 +235,7 @@ func (e *Edificio) AgregarPersona(admin, correo, nombre string) (Persona, error)
 		if of == nil {
 			id := e.idNuevo(correo[:strings.IndexByte(correo, '@')])
 			carpeta := e.carpetaDeOficinas(id)
-			if err := os.MkdirAll(carpeta, 0o755); err != nil {
+			if err := e.crearCarpeta(carpeta); err != nil {
 				return nil, err
 			}
 			ahora := e.ts()
@@ -266,10 +276,13 @@ func (e *Edificio) SacarPersona(admin, correo string) error {
 		var ents []entrada
 		for _, o := range e.oficinas {
 			o.Invitaciones = sinInvitacion(o.Invitaciones, correo)
-			if o.CerradaEl != "" || indiceMiembro(o, correo) < 0 {
+			if indiceMiembro(o, correo) < 0 {
 				continue
 			}
 			if o.Tipo == TipoPersonal {
+				if o.CerradaEl != "" {
+					continue
+				}
 				if o.ID == e.personas[i].Oficina {
 					if err := e.cerrar(o); err != nil {
 						return nil, err
@@ -279,7 +292,7 @@ func (e *Edificio) SacarPersona(admin, correo string) error {
 				continue
 			}
 			sola := esTitular(o, correo) && cuentaTitulares(o) == 1
-			if sola && len(o.Miembros) == 1 {
+			if sola && len(o.Miembros) == 1 && o.CerradaEl == "" {
 				if err := e.cerrar(o); err != nil {
 					return nil, err
 				}
@@ -330,7 +343,7 @@ func (e *Edificio) AbrirCompartida(correo, nombre string) (Oficina, error) {
 		}
 		id := e.idNuevo(nombre)
 		carpeta := e.carpetaDeOficinas(id)
-		if err := os.MkdirAll(carpeta, 0o755); err != nil {
+		if err := e.crearCarpeta(carpeta); err != nil {
 			return nil, err
 		}
 		ahora := e.ts()
@@ -539,15 +552,23 @@ func (e *Edificio) Reabrir(correo, id string) error {
 		if err := e.reabrir(o); err != nil {
 			return nil, err
 		}
+		// Defensa: quien ya no está en el edificio no vuelve a entrar con la oficina.
+		adentro := o.Miembros[:0:0]
+		for _, m := range o.Miembros {
+			if e.esPersona(m.Correo) {
+				adentro = append(adentro, m)
+			}
+		}
+		o.Miembros = adentro
 		return []entrada{ent(correo, "oficina.reabrir", o.ID, "")}, nil
 	})
 }
 
 // Vencer borra para siempre las cerradas de más de 30 días y vence los pedidos de cierre de más de 7.
-// Devuelve los ids borrados. La carpeta de afuera de cerradas/ nunca se borra.
-func (e *Edificio) Vencer() []string {
+// Devuelve los ids borrados y, si no pudo borrar alguna carpeta, el error (los ids igual salieron del registro).
+// Después barre las carpetas de cerradas/ que ningún registro reclama. Lo de afuera de cerradas/ nunca se toca.
+func (e *Edificio) Vencer() ([]string, error) {
 	var borrados []string
-	var carpetas []string
 	err := e.cambiar(func() ([]entrada, error) {
 		var ents []entrada
 		quedan := e.oficinas[:0:0]
@@ -555,9 +576,6 @@ func (e *Edificio) Vencer() []string {
 			switch {
 			case o.CerradaEl != "" && e.hace(o.CerradaEl) > diasReabrir*24*time.Hour:
 				borrados = append(borrados, o.ID)
-				if e.adentro("cerradas", o.Carpeta) {
-					carpetas = append(carpetas, o.Carpeta)
-				}
 				ents = append(ents, ent("sistema", "oficina.borrar", o.ID, ""))
 				continue
 			case o.Cierre != nil && e.hace(o.Cierre.El) > diasPedido*24*time.Hour:
@@ -570,12 +588,37 @@ func (e *Edificio) Vencer() []string {
 		return ents, nil
 	})
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	for _, c := range carpetas {
-		_ = os.RemoveAll(c)
+	return borrados, e.barrerCerradas()
+}
+
+// barrerCerradas borra las carpetas de cerradas/ que ninguna oficina registrada reclama.
+func (e *Edificio) barrerCerradas() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	reclamadas := map[string]bool{}
+	for _, o := range e.oficinas {
+		reclamadas[o.Carpeta] = true
 	}
-	return borrados
+	es, err := os.ReadDir(filepath.Join(e.dir, "cerradas"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var errs []error
+	for _, d := range es {
+		ruta := filepath.Join(e.dir, "cerradas", d.Name())
+		if reclamadas[ruta] || !e.adentro("cerradas", ruta) {
+			continue
+		}
+		if err := os.RemoveAll(ruta); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // MarcarSiemprePrendida la puede tocar una titular o quien administra.
@@ -609,5 +652,6 @@ func (e *Edificio) TocarUso(id string) {
 	o.UltimoUso = e.ts()
 	if e.guardar() != nil {
 		o.UltimoUso = previo
+		_ = e.guardar()
 	}
 }
