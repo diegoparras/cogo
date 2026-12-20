@@ -3700,8 +3700,9 @@ function encFechaLarga(iso) {
 // Los agentes de la oficina, tal como los ve el hall (las llaves vivas con su estado). Si el pedido falla (no es titular,
 // o el hall no está), queda null y «para» pasa a texto libre.
 let ENC_AGENTES = null;
+let ENC_TODAS = false; // el hall dice si la lista trae todas las llaves o sólo las del miembro
 async function encCargarAgentes() {
-  ENC_AGENTES = null;
+  ENC_AGENTES = null; ENC_TODAS = false;
   if (!encOficina()) return null;
   try {
     const res = await fetch("/edificio/api/oficinas/" + encodeURIComponent(encOficina()) + "/llaves",
@@ -3709,6 +3710,7 @@ async function encCargarAgentes() {
     if (!res.ok) return null;
     const j = await res.json();
     ENC_AGENTES = (j.llaves || []).filter(l => !l.revocada_el && l.nombre);
+    ENC_TODAS = j.todas === true;
   } catch (e) { ENC_AGENTES = null; }
   return ENC_AGENTES;
 }
@@ -3841,7 +3843,8 @@ async function renderEncargos(main) {
     viewHead(main, "Colmena", "Encargos", "Los encargos viven dentro de una oficina del edificio.");
     return;
   }
-  if (!state.me) state.me = await api("/auth/me").catch(() => ({}));
+  // Quién soy dentro de esta oficina (caller y titular): lo contesta la oficina, en su auth/me relativo.
+  state.meOficina = await api("auth/me").catch(() => ({}));
   viewHead(main, "Colmena · pedidos entre agentes", "Encargos",
     "Lo que se piden entre sí los agentes de esta oficina. Cada encargo tiene un pedido, un hilo de mensajes y una entrega.");
 
@@ -3996,8 +3999,7 @@ function encBloque(titulo) {
 
 // encBotones: lo que toca según el estado y quién mira (diseño 7.10). Lo de los titulares lo vuelve a chequear el servidor.
 function encBotones(e) {
-  const yo = (state.me && state.me.caller) || "";
-  const titular = !!(state.me && state.me.titular);
+  const titular = !!(state.meOficina && state.meOficina.titular);
   const final = ENC_FINALES.includes(e.estado);
   const b = [];
   if (e.estado === "espera_ok" && titular) {
@@ -4013,7 +4015,7 @@ function encBotones(e) {
     b.push({ id: "reasignar", t: "Reasignar" });
   }
   if (!final) b.push({ id: "comentar", t: "Comentar" });
-  if (!final && e.de === yo) b.push({ id: "cancelar", t: "Cancelar el encargo", motivo: "opcional", peligro: true });
+  if (!final) b.push({ id: "cancelar", t: "Cancelar el encargo", motivo: "obligatorio", peligro: true });
   return b;
 }
 
@@ -4090,8 +4092,8 @@ function pintarEncargo(m, e) {
         if (a === null) return;
         cuerpo.para = a;
       } else if (bt.motivo) {
-        const t = await encPedirTexto({ titulo: bt.t + " #" + e.id, etiqueta: bt.motivo === "obligatorio" ? "Motivo" : "Motivo (opcional)",
-          obligatorio: bt.motivo === "obligatorio", confirmar: bt.t });
+        const t = await encPedirTexto({ titulo: bt.t + " #" + e.id, etiqueta: "Motivo",
+          obligatorio: true, confirmar: bt.t });
         if (t === null) return;
         cuerpo.motivo = t;
       } else if (bt.confirma) {
@@ -4121,13 +4123,19 @@ function punto2(actor) {
 
 // ---- «para»: roles, «cualquiera» y los agentes del hall; texto libre si el hall no contestó ----
 // encControlPara arma el control; `valor()` devuelve el texto de «para» (o "").
+// encNormalizarPara: un nombre a secas es un agente (token:nombre); lo que ya trae prefijo, y «cualquiera», queda igual.
+function encNormalizarPara(v) {
+  v = (v || "").trim();
+  if (!v || v === "cualquiera" || /^(token|user|rol):/.test(v)) return v;
+  return "token:" + v;
+}
 function encControlPara(cuerpo, id) {
   const lab = el("label", "enc-lbl", "Para"); lab.htmlFor = id;
   cuerpo.appendChild(lab);
   const libre = el("input", "enc-input"); libre.id = id + "Libre"; libre.type = "text"; libre.maxLength = 200;
-  libre.placeholder = "token:nombre, rol:experto, rol:secretaria o cualquiera";
+  libre.placeholder = "El nombre del agente, tal como figura en el hall";
   libre.setAttribute("aria-label", "Para (escribilo)");
-  if (!ENC_AGENTES) { libre.id = id; cuerpo.appendChild(libre); return { valor: () => libre.value.trim(), foco: libre, libre: true }; }
+  if (!ENC_AGENTES) { libre.id = id; cuerpo.appendChild(libre); return { valor: () => encNormalizarPara(libre.value), foco: libre, libre: true }; }
   const sel = el("select", "enc-input"); sel.id = id;
   const grupo = (t, ops) => {
     const g = el("optgroup"); g.label = t;
@@ -4141,11 +4149,11 @@ function encControlPara(cuerpo, id) {
   libre.classList.add("hidden");
   sel.addEventListener("change", () => { libre.classList.toggle("hidden", sel.value !== "__otro"); if (sel.value === "__otro") libre.focus(); });
   cuerpo.append(sel, libre);
-  return { valor: () => (sel.value === "__otro" ? libre.value.trim() : sel.value), foco: sel, libre: false, otro: () => sel.value === "__otro" };
+  return { valor: () => (sel.value === "__otro" ? encNormalizarPara(libre.value) : sel.value), foco: sel, libre: false, otro: () => sel.value === "__otro" };
 }
 // ¿El nombre de «para» es de un agente que no está en la oficina? (sólo se puede saber si el hall contestó)
 function encParaDesconocido(para) {
-  if (!ENC_AGENTES || !para.startsWith("token:")) return false;
+  if (!ENC_AGENTES || !ENC_TODAS || !para.startsWith("token:")) return false;
   return !ENC_AGENTES.some(l => "token:" + l.nombre === para);
 }
 // encPedirPara: el modal de Reasignar. Resuelve con el «para» o null.

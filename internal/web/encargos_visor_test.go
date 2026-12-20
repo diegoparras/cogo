@@ -88,6 +88,27 @@ func TestEncargosSinInnerHTML(t *testing.T) {
 	}
 }
 
+// Quién soy dentro de la oficina (caller y titular) lo contesta el /auth/me de la oficina, el relativo: el absoluto
+// es el de la portería y no trae ni caller ni titular.
+func TestEncargosPideElAuthMeDeLaOficina(t *testing.T) {
+	js := appJS(t)
+	ini := strings.Index(js, "// ---------- encargos ----------")
+	fin := strings.Index(js, "// ---------- fin de encargos ----------")
+	if ini < 0 || fin < ini {
+		t.Fatal("faltan las marcas de la sección de encargos")
+	}
+	sec := js[ini:fin]
+	if !strings.Contains(sec, `api("auth/me")`) {
+		t.Error("encargos tiene que pedir el auth/me relativo de la oficina")
+	}
+	if strings.Contains(sec, `"/auth/me"`) {
+		t.Error("encargos no puede usar el /auth/me absoluto: es el de la portería")
+	}
+	if strings.Contains(sec, "state.me.") || strings.Contains(sec, "state.me &&") {
+		t.Error("encargos tiene que leer state.meOficina, no state.me")
+	}
+}
+
 func TestEncargosEnElVisor(t *testing.T) {
 	js := appJS(t)
 	b, _ := assetsFS.ReadFile("assets/index.html")
