@@ -754,3 +754,79 @@ func TestPedidoDeCierreVencidoNoSuma(t *testing.T) {
 		t.Fatal("con las dos vigentes sí cierra")
 	}
 }
+
+func TestSacarPersonaUnicaMiembroDeCerradaNoPanica(t *testing.T) {
+	e, _, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Sola")
+	e.Irse("ana@x.com", c.ID)
+	if err := e.SacarPersona("diego@x.com", "ana@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if e.EsPersona("ana@x.com") {
+		t.Fatal("ana tendría que estar sacada")
+	}
+	if o, _ := e.Oficina(c.ID); len(o.Miembros) != 0 || o.CerradaEl == "" {
+		t.Fatalf("la cerrada queda sin miembros: %+v", o)
+	}
+}
+
+func TestSacarPersonaAscendeDentroDeUnaCerrada(t *testing.T) {
+	e, r, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	persona(t, e, "eva@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Equipo")
+	e.Invitar("ana@x.com", c.ID, "luis@x.com")
+	e.ResponderInvitacion("luis@x.com", c.ID, true)
+	r.pasan(time.Hour)
+	e.Invitar("ana@x.com", c.ID, "eva@x.com")
+	e.ResponderInvitacion("eva@x.com", c.ID, true)
+	// Ana, única titular con más miembros, no se puede ir: se cierra con el pedido.
+	if cerrada, _ := e.PedirCierre("ana@x.com", c.ID); !cerrada {
+		t.Fatal("tendría que cerrarse")
+	}
+	if err := e.SacarPersona("diego@x.com", "ana@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := e.Oficina(c.ID)
+	if i := indiceMiembro(&o, "luis@x.com"); i < 0 || o.Miembros[i].Papel != PapelTitular {
+		t.Fatalf("luis, el más antiguo, tendría que ser titular: %+v", o.Miembros)
+	}
+	if i := indiceMiembro(&o, "eva@x.com"); o.Miembros[i].Papel != PapelMiembro {
+		t.Fatal("eva sigue de miembro")
+	}
+}
+
+func TestBarridoDeCerradasSoloPorFormaYFecha(t *testing.T) {
+	e, _, dir := nuevo(t)
+	// El reloj está en 2026-12-01.
+	hacer := func(n string) string {
+		p := filepath.Join(dir, "cerradas", n)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	reciente := hacer("ana-20261129") // hace 2 días, sin registro
+	rara := hacer("Cosa Rara")        // sin la forma
+	sinFecha := hacer("ana-2026")     // sin la forma
+	vieja := hacer("pepe-20261020")   // hace 42 días, sin registro
+	registrada := hacer("eva-20261001")
+	// Registrada con una ruta sucia (barra final).
+	e.mu.Lock()
+	e.oficinas = append(e.oficinas, &Oficina{ID: "eva", Nombre: "Eva", Tipo: TipoCompartida, CerradaEl: e.ts(),
+		Carpeta: registrada + string(filepath.Separator) + "." + string(filepath.Separator)})
+	e.mu.Unlock()
+	if _, err := e.Vencer(); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{reciente, rara, sinFecha, registrada} {
+		if !existe(p) {
+			t.Errorf("no tendría que haberse borrado %s", filepath.Base(p))
+		}
+	}
+	if existe(vieja) {
+		t.Error("la vieja sin registro tendría que haberse borrado")
+	}
+}

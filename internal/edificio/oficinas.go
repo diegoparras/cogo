@@ -3,8 +3,11 @@ package edificio
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -301,7 +304,7 @@ func (e *Edificio) SacarPersona(admin, correo string) error {
 			}
 			o.Miembros = append(o.Miembros[:indiceMiembro(o, correo)], o.Miembros[indiceMiembro(o, correo)+1:]...)
 			ents = append(ents, ent(admin, "oficina.sacar-miembro", o.ID, correo))
-			if sola {
+			if sola && len(o.Miembros) > 0 {
 				k := 0
 				for j, m := range o.Miembros {
 					if m.Desde < o.Miembros[k].Desde {
@@ -593,14 +596,23 @@ func (e *Edificio) Vencer() ([]string, error) {
 	return borrados, e.barrerCerradas()
 }
 
-// barrerCerradas borra las carpetas de cerradas/ que ninguna oficina registrada reclama.
+// carpetaCerrada reconoce el nombre de una carpeta de cerradas/: <id válido>-<AAAAMMDD>.
+var carpetaCerrada = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{1,39})-(\d{8})$`)
+
+// mismaRuta compara rutas ya limpias; en Windows no distingue mayúsculas.
+func mismaRuta(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// barrerCerradas borra las carpetas de cerradas/ que ningún registro reclama, pero sólo las que tienen
+// la forma <id>-<AAAAMMDD> y una fecha de hace más de 30 días (más un día de margen). Anota cada una en el log.
 func (e *Edificio) barrerCerradas() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	reclamadas := map[string]bool{}
-	for _, o := range e.oficinas {
-		reclamadas[o.Carpeta] = true
-	}
 	es, err := os.ReadDir(filepath.Join(e.dir, "cerradas"))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -610,10 +622,26 @@ func (e *Edificio) barrerCerradas() error {
 	}
 	var errs []error
 	for _, d := range es {
-		ruta := filepath.Join(e.dir, "cerradas", d.Name())
-		if reclamadas[ruta] || !e.adentro("cerradas", ruta) {
+		m := carpetaCerrada.FindStringSubmatch(d.Name())
+		if m == nil || !d.IsDir() {
 			continue
 		}
+		fecha, err := time.Parse("20060102", m[2])
+		if err != nil || e.ahora().Sub(fecha) <= (diasReabrir+1)*24*time.Hour {
+			continue
+		}
+		ruta := filepath.Join(e.dir, "cerradas", d.Name())
+		if !e.adentro("cerradas", ruta) {
+			continue
+		}
+		reclamada := false
+		for _, o := range e.oficinas {
+			reclamada = reclamada || mismaRuta(o.Carpeta, ruta)
+		}
+		if reclamada {
+			continue
+		}
+		log.Printf("edificio: se barre la carpeta cerrada sin registro %s", d.Name())
 		if err := os.RemoveAll(ruta); err != nil {
 			errs = append(errs, err)
 		}

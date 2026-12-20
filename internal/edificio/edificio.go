@@ -172,6 +172,7 @@ func Abrir(o Opciones) (*Edificio, error) {
 			return nil, errors.New("oficinas.json: id de oficina inválido o repetido")
 		}
 		vistos[o.ID] = true
+		o.Carpeta = filepath.Clean(o.Carpeta)
 		for i := range o.Miembros {
 			o.Miembros[i].Correo = Normalizar(o.Miembros[i].Correo)
 		}
