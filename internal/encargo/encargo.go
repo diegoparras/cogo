@@ -791,3 +791,28 @@ func aplicar(e *Encargo, ev evento) {
 		e.Para, e.Dueno, e.DuenoDesde, e.Estado, e.Entrega = ev.Para, "", time.Time{}, Pedido, nil
 	}
 }
+
+// ---------------------------------------------------------------- un libro por carpeta
+
+var (
+	compartidosMu sync.Mutex
+	compartidos   = map[string]*Libro{}
+)
+
+// Compartido devuelve el Libro de una carpeta: el mismo para la misma carpeta. La oficina es un solo proceso y el
+// cerrojo del Libro es lo que evita que dos que toman a la vez queden los dos de dueños; si la herramienta MCP y
+// la API de las personas abrieran cada una el suyo, tendrían dos cerrojos. `ahora` sólo cuenta la primera vez.
+func Compartido(dir string, ahora func() time.Time) *Libro {
+	clave := filepath.Clean(dir)
+	if abs, err := filepath.Abs(clave); err == nil {
+		clave = abs
+	}
+	compartidosMu.Lock()
+	defer compartidosMu.Unlock()
+	l, ok := compartidos[clave]
+	if !ok {
+		l = Abrir(dir, ahora)
+		compartidos[clave] = l
+	}
+	return l
+}

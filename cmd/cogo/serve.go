@@ -16,7 +16,9 @@ import (
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/embed"
+	"github.com/diegoparras/cogo/internal/encargo"
 	"github.com/diegoparras/cogo/internal/llm"
+	"github.com/diegoparras/cogo/internal/scrub"
 	"github.com/diegoparras/cogo/internal/suasion"
 	"github.com/diegoparras/cogo/internal/tokens"
 	"github.com/diegoparras/cogo/internal/web"
@@ -162,6 +164,10 @@ func armarHandler(dir, httpAddr string, srv *mcp.Server, op opcionesServe) (http
 	visor := web.New(dir, today, store)
 	if op.Porteria {
 		visor.SinPanelDeLlaves()
+		// La API de encargos de las personas usa el mismo Libro que la herramienta MCP (un solo cerrojo) y las
+		// reglas vivas de la oficina (los parámetros se releen en cada pedido).
+		d := &deps{dir: dir, scrubber: scrub.FromEnv()}
+		visor.UsarEncargos(func() *encargo.Libro { return libroDe(dir).ConReglas(reglasDeEncargos(d)) })
 	}
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
 	visor.UsarRegistroDeUso(Consultadas)

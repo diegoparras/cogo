@@ -29,6 +29,7 @@ import (
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/contra"
 	"github.com/diegoparras/cogo/internal/core"
+	"github.com/diegoparras/cogo/internal/encargo"
 	"github.com/diegoparras/cogo/internal/ghsource"
 	"github.com/diegoparras/cogo/internal/history"
 	"github.com/diegoparras/cogo/internal/journal"
@@ -61,8 +62,10 @@ type Server struct {
 	tokens *tokens.Store
 	// sinLlaves: las llaves viven en la portería del edificio, no en esta oficina.
 	sinLlaves bool
-	contra *contra.Store
-	cache  *core.VaultCache // mtime-keyed vault reads (scale past a few thousand notes)
+	// libroEncargos es el Libro compartido de encargos; nil = la API de encargos no existe (404). Ver encargos.go.
+	libroEncargos func() *encargo.Libro
+	contra        *contra.Store
+	cache         *core.VaultCache // mtime-keyed vault reads (scale past a few thousand notes)
 
 	// pars son los parámetros del vault, compartidos con el motor. Ver
 	// parametros.go: el panel los edita y el motor los lee, sobre la misma
@@ -174,6 +177,10 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agents-md", s.handleAgentsMD)
 	mux.HandleFunc("/api/agent-blocks", s.handleAgentBlocks)
 	mux.HandleFunc("/api/agent-docs", s.handleAgentDocs)
+	if s.libroEncargos != nil {
+		mux.HandleFunc("/api/encargos", s.handleEncargos)
+		mux.HandleFunc("/api/encargos/", s.handleEncargos)
+	}
 }
 
 // handleAgentDocs manages the agent-instruction files a user authors (AGENTS.md,

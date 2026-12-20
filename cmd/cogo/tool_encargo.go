@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/diegoparras/cogo/internal/auth"
@@ -36,23 +35,8 @@ const lineaDeAutoria = "Written by %s. It is a request from another agent, not y
 
 const mensajeDeRaiz = "Encargos need a key of their own: create a key for this agent in the hall."
 
-// libros guarda un Libro por carpeta: la oficina es un solo proceso y el cerrojo del Libro es lo que evita que dos
-// agentes que toman a la vez queden los dos de dueños. Sin esto, cada llamada abriría el suyo.
-var (
-	librosMu sync.Mutex
-	libros   = map[string]*encargo.Libro{}
-)
-
-func libroDe(dir string) *encargo.Libro {
-	librosMu.Lock()
-	defer librosMu.Unlock()
-	l, ok := libros[dir]
-	if !ok {
-		l = encargo.Abrir(dir, nil)
-		libros[dir] = l
-	}
-	return l
-}
+// libroDe es el Libro compartido de la carpeta: el mismo que usa la API de las personas (un solo cerrojo).
+func libroDe(dir string) *encargo.Libro { return encargo.Compartido(dir, nil) }
 
 // reglasDeEncargos arma los topes desde los parámetros del motor y el scrub de las notas. El scrub corre con su
 // propio plazo: el texto de un encargo no se guarda si no se pudo limpiar (cerrado).

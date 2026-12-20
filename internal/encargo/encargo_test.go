@@ -585,3 +585,15 @@ func TestErrorDeLecturaSePropaga(t *testing.T) {
 		t.Fatalf("listar: %v %v", got, err)
 	}
 }
+
+func TestCompartidoDevuelveElMismoLibro(t *testing.T) {
+	dir := t.TempDir()
+	a := Compartido(dir, nil)
+	b := Compartido(filepath.Join(dir, "."), nil)
+	if a != b {
+		t.Fatal("la misma carpeta debe dar el mismo Libro (un solo cerrojo)")
+	}
+	if c := Compartido(t.TempDir(), nil); c == a {
+		t.Fatal("otra carpeta debe dar otro Libro")
+	}
+}
