@@ -109,3 +109,40 @@ func TestPorteriaAuthMe(t *testing.T) {
 		t.Errorf("/auth/login: esperaba 404, dio %d", rec.Code)
 	}
 }
+
+func TestPorteriaEstampaRolYAfuera(t *testing.T) {
+	a := DetrasDePorteria(secretoDePrueba)
+	ver := func(hdr map[string]string) (int, string, bool, bool) {
+		llamado := false
+		var rol string
+		var af bool
+		h := a.Gate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			llamado = true
+			rol, af = RolCtx(r.Context()), AfueraCtx(r.Context())
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		req := httptest.NewRequest("POST", "/mcp", nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rol, af, llamado
+	}
+	base := func(af string) map[string]string {
+		return map[string]string{HdrSecreto: secretoDePrueba, HdrQuien: "token:x", HdrRol: "secretaria", HdrAfuera: af}
+	}
+	if c, rol, af, _ := ver(base("1")); c != http.StatusNoContent || rol != "secretaria" || !af {
+		t.Errorf("con secreto: code=%d rol=%q afuera=%v", c, rol, af)
+	}
+	for _, v := range []string{"true", "", "0"} {
+		if _, _, af, _ := ver(base(v)); af {
+			t.Errorf("X-Cogo-Afuera=%q no es de afuera", v)
+		}
+	}
+	mal := base("1")
+	mal[HdrSecreto] = "malo"
+	if c, _, _, llamado := ver(mal); c != http.StatusUnauthorized || llamado {
+		t.Errorf("secreto malo: code=%d llamado=%v", c, llamado)
+	}
+}
