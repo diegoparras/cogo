@@ -15,6 +15,9 @@ FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /cogo /cogo
 ENV COGO_VAULT=/vault
+# `cogo edificio` no arranca si /edificio vive en la capa del contenedor (se perdería en cada redeploy):
+# montá un volumen. Para una prueba a propósito: COGO_EDIFICIO_EFIMERO=1. No se declara VOLUME para /edificio.
+ENV COGO_EDIFICIO_EXIGIR_VOLUMEN=1
 EXPOSE 8080
 VOLUME ["/vault"]
 # En scratch no hay curl ni shell: el binario se prueba a sí mismo. `cogo health`

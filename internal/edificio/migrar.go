@@ -189,6 +189,46 @@ func (e *Edificio) Migrar(vaultDir, dueno string) (bool, error) {
 	return true, nil
 }
 
+// Migrado dice si la migración ya terminó (la marca está puesta). Con la marca, el edificio no mira más el vault.
+func (e *Edificio) Migrado() bool {
+	_, err := os.Stat(filepath.Join(e.dir, marcaMigrado))
+	return err == nil
+}
+
+// MarcarSinVault es la «migración» de una instalación nueva, sin vault de hoy (COGO_VAULT=ninguno): no hay nada
+// que pasar, sólo se deja la marca para que no se intente más y no se migre por error un vault que aparezca
+// después. Con la marca ya puesta no hace nada.
+func (e *Edificio) MarcarSinVault() error {
+	if e.Migrado() {
+		return nil
+	}
+	return escribir(filepath.Join(e.dir, marcaMigrado), []byte("{\"migrado\":true,\"sin_vault\":true,\"el\":\""+e.ts()+"\"}\n"), 0o600)
+}
+
+// LlavesDeHoyQueFaltan devuelve los ids (tk_…) de las llaves de vaultDir/.cogo/tokens.json cuyo hash no está
+// entre las llaves del edificio (revocadas incluidas: una revocada se revocó a propósito). Nunca devuelve el
+// hash ni el secreto. Sirve para avisar, con la marca puesta, de llaves que no pasaron al edificio (por ejemplo,
+// el vault se montó mal en el primer arranque). Sin tokens.json no falta ninguna.
+func (e *Edificio) LlavesDeHoyQueFaltan(vaultDir string) ([]string, error) {
+	tokens, err := leerTokensDeHoy(vaultDir)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	hashes := make(map[string]bool, len(e.llaves))
+	for _, l := range e.llaves {
+		hashes[l.Hash] = true
+	}
+	var faltan []string
+	for _, t := range tokens {
+		if t.Hash != "" && !hashes[t.Hash] {
+			faltan = append(faltan, t.ID)
+		}
+	}
+	return faltan, nil
+}
+
 // recortar deja a lo sumo n letras, para que una nota de auditoría no crezca sin tope.
 func recortar(s string, n int) string {
 	r := []rune(s)

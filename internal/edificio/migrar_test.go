@@ -341,3 +341,80 @@ func TestMigrarDuenoSinArroba(t *testing.T) {
 		t.Fatalf("err: %v", err)
 	}
 }
+
+func TestMigradoDiceSiEstaLaMarca(t *testing.T) {
+	e, _, _ := nuevo(t)
+	if e.Migrado() {
+		t.Fatal("sin marca no está migrado")
+	}
+	if _, err := e.Migrar(vaultConTokens(t, tresTokens()), "diego@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Migrado() {
+		t.Fatal("con la marca ya está migrado")
+	}
+}
+
+// Una instalación nueva sin vault (COGO_VAULT=ninguno): no hay nada que migrar, y se deja la marca para que no
+// se intente más (ni se migre por error un vault que aparezca después).
+func TestMarcarSinVaultEscribeLaMarcaYNoMigraNada(t *testing.T) {
+	e, _, dir := nuevo(t)
+	if err := e.MarcarSinVault(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Migrado() {
+		t.Fatal("tenía que quedar la marca")
+	}
+	if _, err := os.Stat(filepath.Join(dir, marcaMigrado)); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Oficinas()) != 0 {
+		t.Fatal("no debía migrar nada")
+	}
+	if hecho, err := e.Migrar(vaultConTokens(t, tresTokens()), "diego@x.com"); err != nil || hecho {
+		t.Fatalf("con la marca no se migra: hecho=%v err=%v", hecho, err)
+	}
+}
+
+func TestLlavesDeHoyQueFaltanDevuelveLosIdsSinHash(t *testing.T) {
+	e, _, _ := nuevo(t)
+	v := vaultConTokens(t, tresTokens())
+	if _, err := e.Migrar(v, "diego@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := e.LlavesDeHoyQueFaltan(v); err != nil || len(f) != 0 {
+		t.Fatalf("recién migrado no falta ninguna: %v %v", f, err)
+	}
+	// Alguien suma una llave a tokens.json después de la marca (por ejemplo, un `serve` que quedó andando).
+	nuevoJSON := strings.Replace(tresTokens(), `"tokens": [`, `"tokens": [
+    {"id":"tk_9","label":"tarde","hash":"`+sha("cogo_nueve")+`","created":"2026-12-01"},
+    {"id":"tk_8","label":"sin hash","hash":"","created":"2026-12-01"},`, 1)
+	if err := os.WriteFile(filepath.Join(v, ".cogo", "tokens.json"), []byte(nuevoJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := e.LlavesDeHoyQueFaltan(v)
+	if err != nil || len(f) != 1 || f[0] != "tk_9" {
+		t.Fatalf("faltaba tk_9 (la de sin hash no cuenta): %v %v", f, err)
+	}
+	for _, id := range f {
+		if strings.Contains(id, sha("cogo_nueve")) {
+			t.Fatal("nunca el hash")
+		}
+	}
+}
+
+func TestLlavesDeHoyQueFaltanConUnaRevocadaNoLaCuenta(t *testing.T) {
+	e, _, _ := nuevo(t)
+	v := vaultConTokens(t, tresTokens())
+	if _, err := e.Migrar(v, "diego@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range e.LlavesDe("diego") {
+		if err := e.RevocarLlave("diego@x.com", l.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f, _ := e.LlavesDeHoyQueFaltan(v); len(f) != 0 {
+		t.Fatalf("una revocada se revocó a propósito, no «falta»: %v", f)
+	}
+}

@@ -27,6 +27,6 @@ exec docker run --rm $([ -t 0 ] && echo -it) --name cogo-hall-local \
   -v "${RAIZ}:/src:ro" -v cogo-gomod:/go/pkg/mod -v cogo-gobuild:/root/.cache/go-build \
   -e COGO_ADMINS=diego@example.com \
   -e COGO_MCP_TOKEN=raiz-de-prueba \
-  -e COGO_VAULT=/no-existe \
+  -e COGO_VAULT=ninguno \
   -w /src golang:1.26 \
   sh -c "go build -tags hall_local -o /tmp/cogo ./cmd/cogo && exec /tmp/cogo edificio --http 0.0.0.0:${PUERTO} --dir /tmp/edificio"

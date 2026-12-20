@@ -35,6 +35,13 @@ func EncierroFuera(vedado, propio string) func(string) bool {
 	}
 }
 
+// SeSuperponen dice si dos carpetas son la misma o una cae adentro de la otra, ya con los enlaces simbólicos
+// resueltos (la misma resolución del encierro). Una ruta vacía no se superpone con nada.
+func SeSuperponen(a, b string) bool {
+	ra, rb := rutaReal(a), rutaReal(b)
+	return dentroDe(ra, rb) || dentroDe(rb, ra)
+}
+
 // permitidaPorEncierro es la consulta que hace resolveRefPath.
 func permitidaPorEncierro(path string) bool {
 	return encierro == nil || encierro(path)

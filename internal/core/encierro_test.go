@@ -143,3 +143,45 @@ func TestNotaQueCitaOtraOficinaNoCopiaTexto(t *testing.T) {
 		t.Errorf("el detalle no debería traer texto ajeno: %q", e.Detail)
 	}
 }
+
+func TestSeSuperponen(t *testing.T) {
+	base, oficina, otra := edificioDePrueba(t)
+	adentro := filepath.Join(oficina, "sub", "mas") // no existe todavía
+	casos := []struct {
+		a, b string
+		quiero bool
+	}{
+		{oficina, oficina, true},
+		{oficina, filepath.Join(oficina, "."), true},
+		{oficina, adentro, true},
+		{adentro, oficina, true},
+		{base, oficina, true},
+		{oficina, otra, false},
+		{oficina, oficina + "-otra", false}, // mismo prefijo de texto, carpetas distintas
+	}
+	for _, c := range casos {
+		if got := SeSuperponen(c.a, c.b); got != c.quiero {
+			t.Errorf("SeSuperponen(%q, %q) = %v, quería %v", c.a, c.b, got, c.quiero)
+		}
+	}
+	if SeSuperponen("", oficina) || SeSuperponen(oficina, "") {
+		t.Error("una ruta vacía no se superpone con nada")
+	}
+}
+
+func TestSeSuperponenSigueEnlaces(t *testing.T) {
+	base, oficina, otra := edificioDePrueba(t)
+	enlace := filepath.Join(base, "enlace")
+	if err := os.Symlink(oficina, enlace); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("no se puede crear el enlace en Windows:", err)
+		}
+		t.Fatal(err)
+	}
+	if !SeSuperponen(enlace, oficina) || !SeSuperponen(filepath.Join(enlace, "x"), oficina) {
+		t.Error("un enlace a la carpeta es la misma carpeta")
+	}
+	if SeSuperponen(enlace, otra) {
+		t.Error("el enlace apunta a la oficina, no a la otra")
+	}
+}

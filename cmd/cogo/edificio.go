@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/diegoparras/cogo/internal/auth"
+	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/edificio"
 )
 
@@ -33,7 +35,15 @@ func cmdEdificio(args []string) error {
 	if len(admins) == 0 {
 		return errors.New("el edificio necesita COGO_ADMINS: los correos, separados por coma, de quienes lo administran")
 	}
+	// Antes de crear nada: la carpeta del edificio y el vault no pueden quedar uno adentro del otro (el vault
+	// cargaría las notas de todas las oficinas como propias, y el encierro dejaría pasar sus archivos).
+	if err := comprobarAnidadas(*dir, vaultDelEntorno()); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
+		return err
+	}
+	if err := comprobarVolumen(*dir, dispositivoDe); err != nil {
 		return err
 	}
 	ed, err := edificio.Abrir(edificio.Opciones{Dir: *dir, Admins: admins})
@@ -124,25 +134,101 @@ func herramientasMCP() []string {
 	return out
 }
 
-// migrarAlEdificio es el paso desde el COGO de hoy (diseño 7.11): si el edificio todavía no tiene nada, el
-// /vault de hoy pasa a ser la oficina personal del dueño (COGO_DUENO_DEL_VAULT, o el primer admin) y sus
-// tokens pasan a ser llaves de esa oficina. La carpeta es COGO_VAULT, o /vault; si no existe, no migra nada.
-// Un tokens.json roto o un dueño que no es admin son un error: el edificio no arranca sin las llaves.
+// vaultNinguno es el permiso explícito para una instalación nueva, sin vault de hoy: COGO_VAULT=ninguno.
+const vaultNinguno = "ninguno"
+
+// vaultDelEntorno es la carpeta del vault de hoy: COGO_VAULT, o /vault (lo que declara la imagen).
+func vaultDelEntorno() string {
+	if v := strings.TrimSpace(os.Getenv("COGO_VAULT")); v != "" {
+		return v
+	}
+	return "/vault"
+}
+
+func esSinVault(v string) bool { return strings.EqualFold(strings.TrimSpace(v), vaultNinguno) }
+
+// comprobarAnidadas no deja arrancar si la carpeta del edificio y la del vault son la misma o una cae adentro
+// de la otra (con los enlaces simbólicos resueltos, igual que el encierro). Con COGO_VAULT=ninguno no hay vault.
+func comprobarAnidadas(dirEdificio, vault string) error {
+	if esSinVault(vault) {
+		return nil
+	}
+	if core.SeSuperponen(dirEdificio, vault) {
+		return fmt.Errorf("la carpeta del edificio (%s) y la del vault (%s, COGO_VAULT) son la misma o una está adentro de la otra: "+
+			"las notas de todas las oficinas se leerían como notas de la oficina del vault. Poné el edificio en una carpeta aparte "+
+			"(por ejemplo, --dir /edificio con el vault en /vault)", dirEdificio, vault)
+	}
+	return nil
+}
+
+// comprobarVolumen: con COGO_EDIFICIO_EXIGIR_VOLUMEN=1 (la imagen de Docker la declara), la carpeta del edificio
+// tiene que vivir en un volumen o en una carpeta montada, no en la capa del contenedor: ahí se pierde con cada
+// redeploy, y con ella las personas, las oficinas, las llaves y la marca de migración. Se sabe porque su st_dev
+// es el mismo que el de `/`. COGO_EDIFICIO_EFIMERO=1 lo permite a propósito (una prueba). Fuera de Docker (sin la
+// variable) no cambia nada; y donde no hay st_dev, tampoco.
+func comprobarVolumen(dir string, dispositivo func(string) (uint64, error)) error {
+	if os.Getenv("COGO_EDIFICIO_EXIGIR_VOLUMEN") != "1" || os.Getenv("COGO_EDIFICIO_EFIMERO") == "1" {
+		return nil
+	}
+	raiz, err := dispositivo("/")
+	if errors.Is(err, errSinDispositivo) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("no se pudo ver en qué disco está la raíz para revisar el volumen del edificio: %w", err)
+	}
+	del, err := dispositivo(dir)
+	if errors.Is(err, errSinDispositivo) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("no se pudo ver en qué disco está la carpeta del edificio %s: %w", dir, err)
+	}
+	if raiz == del {
+		return fmt.Errorf("la carpeta del edificio (%s) no es un volumen: vive en la capa del contenedor y se perdería en el próximo redeploy "+
+			"(personas, oficinas, llaves y la marca de migración). Montá un volumen o una carpeta del servidor en %s; "+
+			"si es una prueba y querés perderlo todo a propósito, poné COGO_EDIFICIO_EFIMERO=1", dir, dir)
+	}
+	return nil
+}
+
+// migrarAlEdificio es el paso desde el COGO de hoy (diseño 7.11): si el edificio todavía no tiene la marca de
+// migración, el vault de hoy pasa a ser la oficina personal del dueño (COGO_DUENO_DEL_VAULT, o el primer admin)
+// y sus tokens pasan a ser llaves de esa oficina. La carpeta es COGO_VAULT, o /vault.
+//
+// Sin la marca, el vault tiene que ser un vault de verdad: una carpeta que existe y tiene .cogo/. Si no, no se
+// arranca: en Docker un /vault vacío es lo que queda cuando no se montó el volumen real, y migrar así dejaría la
+// marca puesta y las llaves afuera para siempre. Una instalación nueva, sin vault, lo dice con COGO_VAULT=ninguno.
+// Con la marca no se mira el vault (sólo se avisa, fuerte, si en su tokens.json quedan llaves que el edificio no
+// tiene). Un tokens.json roto o un dueño que no es admin son un error: el edificio no arranca sin las llaves.
 func migrarAlEdificio(ed *edificio.Edificio, admins []string) error {
-	vault := strings.TrimSpace(os.Getenv("COGO_VAULT"))
-	if vault == "" {
-		vault = "/vault"
+	vault := vaultDelEntorno()
+	if ed.Migrado() {
+		avisarLlavesQueFaltan(ed, vault)
+		return nil
+	}
+	if esSinVault(vault) {
+		if err := ed.MarcarSinVault(); err != nil {
+			return fmt.Errorf("no se pudo escribir la marca de migración: %w", err)
+		}
+		log.Printf("edificio: COGO_VAULT=ninguno: instalación nueva, sin vault de hoy; no se migra nada")
+		return nil
 	}
 	info, err := os.Stat(vault)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		log.Printf("edificio: no hay carpeta de vault en %s: no se migra nada (COGO_VAULT)", vault)
-		return nil
+		return fmt.Errorf("la carpeta del vault %s (COGO_VAULT) no existe. Si tenías COGO de antes, montá ahí el volumen del vault de siempre "+
+			"y volvé a arrancar; si es una instalación nueva, sin vault, poné COGO_VAULT=ninguno", vault)
 	case err != nil:
 		return fmt.Errorf("no se pudo mirar la carpeta del vault %s: %w", vault, err)
 	case !info.IsDir():
-		log.Printf("edificio: %s no es una carpeta: no se migra nada (COGO_VAULT)", vault)
-		return nil
+		return fmt.Errorf("el vault %s (COGO_VAULT) no es una carpeta. Apuntalo al vault de siempre o, si es una instalación nueva, "+
+			"poné COGO_VAULT=ninguno", vault)
+	}
+	if i, err := os.Stat(filepath.Join(vault, ".cogo")); err != nil || !i.IsDir() {
+		return fmt.Errorf("la carpeta del vault %s (COGO_VAULT) no tiene .cogo/: no parece un vault de COGO. En Docker, así queda un /vault vacío "+
+			"cuando no se montó el volumen real: montalo y volvé a arrancar. Si es una instalación nueva, sin vault, poné COGO_VAULT=ninguno; "+
+			"si es una carpeta de notas que COGO nunca usó, creale una carpeta .cogo adentro", vault)
 	}
 	dueno := edificio.Normalizar(os.Getenv("COGO_DUENO_DEL_VAULT"))
 	if dueno == "" {
@@ -158,6 +244,33 @@ func migrarAlEdificio(ed *edificio.Edificio, admins []string) error {
 		log.Printf("edificio: el vault %s ya estaba migrado: no se toca nada", vault)
 	}
 	return nil
+}
+
+// avisarLlavesQueFaltan: con la marca puesta, si el tokens.json del vault tiene llaves cuyo hash no está en las
+// del edificio (el vault estaba mal montado en el primer arranque, o alguien creó llaves con un `serve` suelto),
+// esos agentes no entran. Se grita en el log en cada arranque: cuántas y sus ids, nunca el hash ni el secreto.
+func avisarLlavesQueFaltan(ed *edificio.Edificio, vault string) {
+	if esSinVault(vault) {
+		return
+	}
+	if i, err := os.Stat(filepath.Join(vault, ".cogo")); err != nil || !i.IsDir() {
+		return
+	}
+	faltan, err := ed.LlavesDeHoyQueFaltan(vault)
+	if err != nil {
+		log.Printf("edificio: no se pudo revisar el tokens.json de %s: %v", vault, err)
+		return
+	}
+	if len(faltan) == 0 {
+		return
+	}
+	ids := faltan
+	if len(ids) > 20 {
+		ids = ids[:20]
+	}
+	log.Printf("edificio: ATENCIÓN: %d llave(s) de %s/.cogo/tokens.json no están en el edificio y esos agentes reciben 401 (ids: %s). "+
+		"Si el vault estaba mal montado cuando se migró, mirá docs/deploy.md §17; si las creaste con un `serve` suelto, creá las llaves de nuevo en el hall",
+		len(faltan), vault, strings.Join(ids, ", "))
 }
 
 // relojDelEdificio cada minuto apaga las oficinas quietas y vence lo que ya venció (cerradas viejas, pedidos).
