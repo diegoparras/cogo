@@ -128,13 +128,16 @@ func adminsDelEntorno() []string {
 }
 
 // herramientasMCP son los nombres de herramientas que un alcance puede nombrar: todas las que COGO sabe
-// clasificar (el test de seguridad exige que cada herramienta registrada esté en una de las dos listas).
+// clasificar (el test de seguridad exige que cada herramienta registrada esté en una de las tres listas).
 func herramientasMCP() []string {
 	var out []string
 	for n := range toolsDeLectura {
 		out = append(out, n)
 	}
 	for n := range toolsDeEscritura {
+		out = append(out, n)
+	}
+	for n := range toolsMixtas {
 		out = append(out, n)
 	}
 	return out

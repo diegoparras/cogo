@@ -387,7 +387,7 @@ type herramientaVista struct {
 func (h *hallAPI) herramientas(w http.ResponseWriter) {
 	out := []herramientaVista{}
 	for _, n := range herramientasMCP() {
-		out = append(out, herramientaVista{Nombre: n, Escribe: toolsDeEscritura[n]})
+		out = append(out, herramientaVista{Nombre: n, Escribe: toolsDeEscritura[n] || toolsMixtas[n] != nil})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Nombre < out[j].Nombre })
 	hallJSON(w, http.StatusOK, map[string]any{"herramientas": out})

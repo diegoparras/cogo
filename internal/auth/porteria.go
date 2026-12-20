@@ -61,6 +61,18 @@ func AfueraCtx(ctx context.Context) bool {
 	return v
 }
 
+// TitularCtx dice si quien llama es titular de la oficina, tal como lo pasó la portería.
+func TitularCtx(ctx context.Context) bool {
+	v, _ := ctx.Value(titularKey).(bool)
+	return v
+}
+
+// SoloLecturaCtx dice si la llave que llama es de sólo lectura.
+func SoloLecturaCtx(ctx context.Context) bool {
+	v, _ := ctx.Value(readOnlyKey).(bool)
+	return v
+}
+
 func titularReq(r *http.Request) bool {
 	v, _ := r.Context().Value(titularKey).(bool)
 	return v

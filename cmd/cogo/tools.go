@@ -23,6 +23,7 @@ type deps struct {
 	cache          *core.VaultCache
 	loadVault      func() (map[string]*core.Note, error)
 	contradictions func() map[string]bool
+	conEncargos    bool // la herramienta `encargo` está prendida (sólo detrás de la portería)
 }
 
 // registradores es la lista de tools, uno por archivo. El orden es el de
@@ -56,6 +57,7 @@ type registrador struct {
 // opcionesMCP es lo que `serve` decide sobre qué se expone.
 type opcionesMCP struct {
 	SinRadiografias bool // no registrar guard ni xray
+	ConEncargos     bool // registrar `encargo` y avisar de encargos en pack y recall (sólo detrás de la portería)
 }
 
 func newMCPServer(dir string) *mcp.Server { return newMCPServerCon(dir, opcionesMCP{}) }
@@ -63,11 +65,15 @@ func newMCPServer(dir string) *mcp.Server { return newMCPServerCon(dir, opciones
 func newMCPServerCon(dir string, o opcionesMCP) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "cogo", Version: version}, nil)
 	d := nuevasDeps(dir)
+	d.conEncargos = o.ConEncargos
 	for _, r := range registradores {
 		if o.SinRadiografias && r.radiografia {
 			continue
 		}
 		r.f(s, d)
+	}
+	if o.ConEncargos {
+		registrarEncargo(s, d)
 	}
 	return s
 }

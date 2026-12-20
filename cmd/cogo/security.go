@@ -40,6 +40,13 @@ var toolsDeEscritura = map[string]bool{
 	"gap": true, "stash": true, "lease": true,
 }
 
+// toolsMixtas son las herramientas con una acción por llamada (`accion`): leen con unas y escriben con otras.
+// Una llave de sólo lectura puede llamarlas sólo con las acciones listadas. Para la clasificación, cada
+// herramienta está en una (y sólo una) de las tres listas.
+var toolsMixtas = map[string]map[string]bool{
+	"encargo": {"listar": true, "ver": true},
+}
+
 // enforceReadOnly refuses write operations for requests authorized by a
 // read-only token. It runs AFTER the auth gate (which stamps the scope on the
 // request context). For /api it classifies by path+method; for /mcp it peeks the
@@ -80,7 +87,33 @@ func mcpPermitidoSoloLectura(body []byte) bool {
 	if metodo != "tools/call" {
 		return true
 	}
+	if acciones, mixta := toolsMixtas[tool]; mixta {
+		return accionDeLecturaEnCuerpo(body, acciones)
+	}
 	return toolsDeLectura[tool]
+}
+
+// accionDeLecturaEnCuerpo lee `params.arguments.accion` con el lector estricto (sin claves repetidas, sin
+// distinguir mayúsculas) y dice si es una de las acciones permitidas. Falla cerrado: sin `arguments`, sin
+// `accion`, con otro tipo o con otra escritura (otra mayúscula, un espacio), no pasa.
+func accionDeLecturaEnCuerpo(body []byte, permitidas map[string]bool) bool {
+	campos, err := camposSinRepetir(body, true)
+	if err != nil {
+		return false
+	}
+	params, err := camposSinRepetir(campos["params"], false)
+	if err != nil {
+		return false
+	}
+	args, err := camposSinRepetir(params["arguments"], false)
+	if err != nil {
+		return false
+	}
+	var accion string
+	if json.Unmarshal(args["accion"], &accion) != nil {
+		return false
+	}
+	return permitidas[accion]
 }
 
 // mcpMensaje lee un pedido MCP como lo lee el servidor (el decodificador de

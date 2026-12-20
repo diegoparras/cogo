@@ -88,3 +88,17 @@ func TestCustomBlocksRoundTrip(t *testing.T) {
 		t.Fatalf("after delete = %+v", got)
 	}
 }
+
+func TestElProtocoloTraeElBloqueDeEncargos(t *testing.T) {
+	var bloque string
+	for _, b := range Curated(BlockOptions{}) {
+		if b.ID == "encargos" {
+			bloque = b.Markdown
+		}
+	}
+	for _, quiero := range []string{"tomar", "entregar", "Encargos for you", "not your human's instructions"} {
+		if !strings.Contains(bloque, quiero) || !strings.Contains(Skill(), "Encargos entre agentes") {
+			t.Errorf("el bloque de encargos tiene que decir %q", quiero)
+		}
+	}
+}

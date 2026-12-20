@@ -38,6 +38,9 @@ func registrarRecall(s *mcp.Server, d *deps) {
 				}
 			}
 			fmt.Fprintf(&b, "\n---\n_cursor: %s (pass as `since` next time)_\n", now)
+			if d.conEncargos {
+				b.WriteString(novedadesDeEncargos(ctx, dir, since))
+			}
 			return textResult(b.String()), nil, nil
 		}
 		b.WriteString("# Recall — do not lose these\n")
@@ -64,6 +67,9 @@ func registrarRecall(s *mcp.Server, d *deps) {
 			b.WriteString("\n_No mandate declared and no verified decisions/constraints yet._\n")
 		}
 		fmt.Fprintf(&b, "\n---\n_cursor: %s (pass as `since` next time to get only what changed)_\n", now)
+		if d.conEncargos {
+			b.WriteString(avisoDeEncargos(ctx, dir))
+		}
 		return textResult(b.String()), nil, nil
 	})
 }

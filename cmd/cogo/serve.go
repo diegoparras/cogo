@@ -56,7 +56,7 @@ func cmdServe(args []string) error {
 	if err := instalarMotor(*dir); err != nil {
 		return err
 	}
-	srv := newMCPServerCon(*dir, opcionesMCP{SinRadiografias: *sinRadiografias})
+	srv := newMCPServerCon(*dir, opcionesMCP{SinRadiografias: *sinRadiografias, ConEncargos: op.Porteria})
 
 	// stdio: the local default, launched per session by the LLM client.
 	if *httpAddr == "" {

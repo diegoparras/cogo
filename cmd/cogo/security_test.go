@@ -20,7 +20,7 @@ func TestTodaHerramientaEstaClasificada(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	clientT, serverT := mcp.NewInMemoryTransports()
-	go func() { _ = newMCPServer(t.TempDir()).Run(ctx, serverT) }()
+	go func() { _ = newMCPServerCon(t.TempDir(), opcionesMCP{ConEncargos: true}).Run(ctx, serverT) }()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientT, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -34,14 +34,25 @@ func TestTodaHerramientaEstaClasificada(t *testing.T) {
 		t.Fatal("el servidor no expone tools")
 	}
 	for _, tool := range res.Tools {
-		l, e := toolsDeLectura[tool.Name], toolsDeEscritura[tool.Name]
-		if l == e {
-			t.Errorf("el tool %q tiene que estar en toolsDeLectura o en toolsDeEscritura (exactamente una): lectura=%v escritura=%v", tool.Name, l, e)
+		l, e, m := toolsDeLectura[tool.Name], toolsDeEscritura[tool.Name], toolsMixtas[tool.Name] != nil
+		n := 0
+		for _, b := range []bool{l, e, m} {
+			if b {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("el tool %q tiene que estar en toolsDeLectura, toolsDeEscritura o toolsMixtas (exactamente una): lectura=%v escritura=%v mixta=%v", tool.Name, l, e, m)
 		}
 	}
 	for name := range toolsDeLectura {
-		if toolsDeEscritura[name] {
-			t.Errorf("%q está en las dos listas", name)
+		if toolsDeEscritura[name] || toolsMixtas[name] != nil {
+			t.Errorf("%q está en más de una lista", name)
+		}
+	}
+	for name := range toolsDeEscritura {
+		if toolsMixtas[name] != nil {
+			t.Errorf("%q está en más de una lista", name)
 		}
 	}
 }
@@ -63,6 +74,10 @@ func TestSoloLecturaSobreMCP(t *testing.T) {
 		{"gap escribe", llamada("gap"), false},
 		{"stash escribe", llamada("stash"), false},
 		{"lease escribe", llamada("lease"), false},
+		{"encargo listar", llamadaConAccion("encargo", "listar"), true},
+		{"encargo ver", llamadaConAccion("encargo", "ver"), true},
+		{"encargo crear", llamadaConAccion("encargo", "crear"), false},
+		{"encargo sin acción", llamada("encargo"), false},
 		{"tool desconocido nace bloqueado", llamada("nuevo-tool"), false},
 		{"batch con un capture adentro", `[` + llamada("pack") + `,` + llamada("capture") + `]`, false},
 		{"basura", `no es json`, false},
@@ -193,4 +208,8 @@ func TestSoloLecturaNoSeSalteaConCuerpoArmado(t *testing.T) {
 	if !mcpPermitidoSoloLectura([]byte(llamada("recall"))) || mcpPermitidoSoloLectura([]byte(llamada("capture"))) {
 		t.Error("lo normal tiene que seguir igual")
 	}
+}
+
+func llamadaConAccion(tool, accion string) string {
+	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"accion":"` + accion + `"}}}`
 }

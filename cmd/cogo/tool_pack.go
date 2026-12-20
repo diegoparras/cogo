@@ -29,6 +29,9 @@ func registrarPack(s *mcp.Server, d *deps) {
 		// el agente ya está obligado a pedir contexto antes de actuar: esta
 		// respuesta es el canal, y el aviso llega justo cuando sirve.
 		aviso := avisoDeOtros(ctx, dir, in.Project) + avisoDeProblemas(cache.Problemas())
+		if d.conEncargos {
+			aviso += avisoDeEncargos(ctx, dir) // lo que otros agentes le pidieron (COGO no empuja: llega acá)
+		}
 		savings.Add(dir, p.RawTokens-p.Tokens, today().String())
 		return textResult(p.Markdown + aviso), nil, nil
 	})
