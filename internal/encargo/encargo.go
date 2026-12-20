@@ -144,7 +144,10 @@ func (l *Libro) ahora() time.Time { return l.reloj() }
 func (l *Libro) Ver(id int) (Encargo, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	todos := l.plegar()
+	todos, err := l.plegar()
+	if err != nil {
+		return Encargo{}, err
+	}
 	e, ok := todos[id]
 	if !ok {
 		return Encargo{}, ErrNoExiste
@@ -155,8 +158,11 @@ func (l *Libro) Ver(id int) (Encargo, error) {
 // Listar devuelve los encargos que cumplen el filtro, por número.
 func (l *Libro) Listar(f Filtro) []Encargo {
 	l.mu.Lock()
-	todos := l.plegar()
+	todos, err := l.plegar()
 	l.mu.Unlock()
+	if err != nil {
+		return []Encargo{}
+	}
 	ids := make([]int, 0, len(todos))
 	for id := range todos {
 		ids = append(ids, id)
@@ -214,7 +220,10 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	todos := l.plegar()
+	todos, err := l.plegar()
+	if err != nil {
+		return Encargo{}, err
+	}
 	if n.Padre != 0 {
 		if _, ok := todos[n.Padre]; !ok {
 			return Encargo{}, ErrInvalido{"el encargo padre no existe"}
@@ -231,7 +240,7 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 	if err := l.escribir(ev); err != nil {
 		return Encargo{}, err
 	}
-	return *l.plegar()[id], nil
+	return l.releer(id)
 }
 
 // Tomar: un agente al que le llega el encargo lo toma y queda de dueño.
@@ -448,7 +457,11 @@ func textoValido(s, que string) error {
 func (l *Libro) mutar(id int, decidir func(*Encargo) (evento, error)) (Encargo, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.plegar()[id]
+	todos, err := l.plegar()
+	if err != nil {
+		return Encargo{}, err
+	}
+	e, ok := todos[id]
 	if !ok {
 		return Encargo{}, ErrNoExiste
 	}
@@ -460,7 +473,20 @@ func (l *Libro) mutar(id int, decidir func(*Encargo) (evento, error)) (Encargo, 
 	if err := l.escribir(ev); err != nil {
 		return Encargo{}, err
 	}
-	return *l.plegar()[id], nil
+	return l.releer(id)
+}
+
+// releer devuelve el encargo recién escrito. Va con el cerrojo tomado.
+func (l *Libro) releer(id int) (Encargo, error) {
+	todos, err := l.plegar()
+	if err != nil {
+		return Encargo{}, err
+	}
+	e, ok := todos[id]
+	if !ok {
+		return Encargo{}, ErrNoExiste
+	}
+	return *e, nil
 }
 
 // agregar escribe un evento tomando el cerrojo (lo usan las pruebas).
@@ -507,10 +533,13 @@ func (l *Libro) escribir(ev evento) error {
 
 // leer devuelve los eventos; el renglón que no se puede leer se salta. Va con
 // el cerrojo tomado.
-func (l *Libro) leer() []evento {
+func (l *Libro) leer() ([]evento, error) {
 	b, err := os.ReadFile(l.ruta)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var out []evento
 	for _, ln := range strings.Split(string(b), "\n") {
@@ -522,13 +551,17 @@ func (l *Libro) leer() []evento {
 			out = append(out, ev)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // plegar arma el estado de todos los encargos. Va con el cerrojo tomado.
-func (l *Libro) plegar() map[int]*Encargo {
+func (l *Libro) plegar() (map[int]*Encargo, error) {
+	evs, err := l.leer()
+	if err != nil {
+		return nil, err
+	}
 	out := map[int]*Encargo{}
-	for _, ev := range l.leer() {
+	for _, ev := range evs {
 		e := out[ev.ID]
 		if ev.Tipo == evCreado {
 			if e != nil {
@@ -549,7 +582,7 @@ func (l *Libro) plegar() map[int]*Encargo {
 		e.Novedad = ev.Cuando
 		e.Historia = append(e.Historia, Evento{Tipo: ev.Tipo, Quien: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
 	}
-	return out
+	return out, nil
 }
 
 func aplicar(e *Encargo, ev evento) {

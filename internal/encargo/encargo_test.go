@@ -560,3 +560,24 @@ func TestListarFiltros(t *testing.T) {
 		t.Fatalf("agente: %v", got)
 	}
 }
+
+func TestErrorDeLecturaSePropaga(t *testing.T) {
+	dir := t.TempDir()
+	// Un directorio donde va el archivo: leerlo da un error que no es "no existe".
+	if err := os.MkdirAll(filepath.Join(dir, ".cogo", "encargos.jsonl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l := abrirConReloj(dir)
+	if _, err := l.Crear(pedidor, NuevoEncargo{Titulo: "t", Pedido: "p", Para: "cualquiera"}); err == nil || errors.Is(err, ErrNoExiste) {
+		t.Fatalf("crear: %v", err)
+	}
+	if _, err := l.Ver(1); err == nil || errors.Is(err, ErrNoExiste) {
+		t.Fatalf("ver: %v", err)
+	}
+	if _, err := l.Tomar(obrero, 1); err == nil || errors.Is(err, ErrNoExiste) {
+		t.Fatalf("tomar: %v", err)
+	}
+	if got := l.Listar(Filtro{Que: "todos"}); len(got) != 0 {
+		t.Fatalf("listar: %v", got)
+	}
+}
