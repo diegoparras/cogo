@@ -108,10 +108,12 @@ func cmdEdificio(args []string) error {
 	}
 	// Primero se apagan las oficinas (con su aviso y su espera); después se cierra la puerta.
 	enc.ApagarTodas()
-	bajarActividad(ed)
 	cierre, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelar()
-	return srv.Shutdown(cierre)
+	errCierre := srv.Shutdown(cierre)
+	// Recién con la puerta cerrada se baja la actividad: ningún pedido nuevo anota después.
+	bajarActividad(ed)
+	return errCierre
 }
 
 // adminsDelEntorno lee COGO_ADMINS: correos separados por coma.

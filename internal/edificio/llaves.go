@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -228,7 +229,7 @@ func (e *Edificio) CambiarLlave(correo, id, llaveID string, c CambioLlave) error
 			return nil, ErrAlcanceInvalido
 		}
 		var ents []entrada
-		if c.Rol != nil {
+		if c.Rol != nil && *c.Rol != l.Rol {
 			l.Rol = *c.Rol
 			v := *c.Rol
 			if v == "" {
@@ -236,7 +237,7 @@ func (e *Edificio) CambiarLlave(correo, id, llaveID string, c CambioLlave) error
 			}
 			ents = append(ents, ent(correo, "llave.rol", o.ID, l.Nombre+": "+v))
 		}
-		if c.Afuera != nil {
+		if c.Afuera != nil && *c.Afuera != l.Afuera {
 			l.Afuera = *c.Afuera
 			v := "de la casa"
 			if l.Afuera {
@@ -244,13 +245,16 @@ func (e *Edificio) CambiarLlave(correo, id, llaveID string, c CambioLlave) error
 			}
 			ents = append(ents, ent(correo, "llave.afuera", o.ID, l.Nombre+": "+v))
 		}
-		if c.Alcance != nil {
+		if c.Alcance != nil && !slices.Equal(*c.Alcance, l.Alcance) {
 			l.Alcance = append([]string(nil), *c.Alcance...)
 			v := strings.Join(l.Alcance, ",")
 			if v == "" {
 				v = "todas"
 			}
 			ents = append(ents, ent(correo, "llave.alcance", o.ID, l.Nombre+": "+v))
+		}
+		if len(ents) == 0 {
+			return nil, errSinCambio // nada cambió: no se escribe ni se audita
 		}
 		return ents, nil
 	})

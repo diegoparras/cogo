@@ -24,7 +24,9 @@ type usoLlave struct {
 	hora        time.Time
 	programa    string
 	herramienta string
-	sucio       bool // hay algo anotado que todavía no bajó a disco
+	// horaHerramienta es cuándo se anotó la última herramienta (un pedido sin herramienta no la renueva).
+	horaHerramienta time.Time
+	sucio           bool // hay algo anotado que todavía no bajó a disco
 }
 
 // EstadoAgente es cómo figura una llave en el hall.
@@ -48,7 +50,7 @@ func (e *Edificio) HerramientasDeLectura(nombres []string) {
 // el programa del otro lado.
 func limpiarPrograma(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
@@ -80,6 +82,7 @@ func (e *Edificio) AnotarUso(llaveID, programa, herramienta string) {
 	}
 	if herramienta != "" {
 		u.herramienta = herramienta
+		u.horaHerramienta = u.hora
 	}
 	u.sucio = true
 }
@@ -165,7 +168,9 @@ func (e *Edificio) EstadoDe(l Llave, ahora time.Time) EstadoAgente {
 	hace := ahora.Sub(t)
 	switch {
 	case u != nil && hace < ventanaActiva:
-		return EstadoAgente{Estado: "activo", Escribiendo: l.UltimaHerramienta != "" && !e.lectura[l.UltimaHerramienta]}
+		escribe := l.UltimaHerramienta != "" && !e.lectura[l.UltimaHerramienta] &&
+			!u.horaHerramienta.IsZero() && ahora.Sub(u.horaHerramienta) < ventanaActiva
+		return EstadoAgente{Estado: "activo", Escribiendo: escribe}
 	case hace < ventanaReciente:
 		return EstadoAgente{Estado: "reciente"}
 	}

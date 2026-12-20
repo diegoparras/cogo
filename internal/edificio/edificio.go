@@ -260,12 +260,18 @@ func (e *Edificio) foto() instantanea {
 
 // cambiar corre una modificación con el mutex tomado: si falla ella o el guardado, la memoria y el disco
 // vuelven a como estaban; si sale bien, anota en la auditoría lo que la modificación devolvió.
+// errSinCambio lo devuelve una operación que no cambió nada: cambiar sale sin escribir ni auditar.
+var errSinCambio = errors.New("sin cambio")
+
 func (e *Edificio) cambiar(fn func() ([]entrada, error)) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	antes := e.foto()
 	e.deshacer = nil
 	ents, err := fn()
+	if errors.Is(err, errSinCambio) {
+		return nil
+	}
 	if err == nil {
 		err = e.guardar()
 	}

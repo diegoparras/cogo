@@ -886,3 +886,131 @@ func TestVinculoCortadoNoDelataElNombre(t *testing.T) {
 		t.Fatalf("aceptado y cortado: ya conoció el nombre: %s", ver())
 	}
 }
+
+// agenteVista es lo que el hall lee de cada llave.
+type agenteVista struct {
+	ID                string   `json:"id"`
+	Nombre            string   `json:"nombre"`
+	Programa          string   `json:"programa"`
+	ProgramaLegible   string   `json:"programa_legible"`
+	Rol               string   `json:"rol"`
+	Afuera            bool     `json:"afuera"`
+	UltimaHerramienta string   `json:"ultima_herramienta"`
+	Estado            string   `json:"estado"`
+	Escribiendo       bool     `json:"escribiendo"`
+	Alcance           []string `json:"alcance"`
+}
+
+func listaAgentes(t *testing.T, e *edificioDePrueba, casa, persona string) []agenteVista {
+	t.Helper()
+	rec := e.api("GET", "oficinas/"+casa+"/llaves", "", persona)
+	quiero(t, rec, 200)
+	var lista struct{ Llaves []agenteVista }
+	decodificar(t, rec, &lista)
+	return lista.Llaves
+}
+
+func TestHallLlavesTraeEstadoYPrograma(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.ed.HerramientasDeLectura(herramientasDeLecturaMCP())
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	_, activa, _ := e.ed.CrearLlave("ana@x.com", casa, "notebook", edificio.OpcionesLlave{Rol: edificio.RolExperto})
+	_, quieta, _ := e.ed.CrearLlave("ana@x.com", casa, "escritorio", edificio.OpcionesLlave{})
+	e.ed.AnotarUso(activa.ID, "claude-code/2.1", "capture")
+
+	porID := map[string]agenteVista{}
+	for _, l := range listaAgentes(t, e, casa, "ana@x.com") {
+		porID[l.ID] = l
+	}
+	a, q := porID[activa.ID], porID[quieta.ID]
+	if a.Estado != "activo" || !a.Escribiendo || a.UltimaHerramienta != "capture" || a.Rol != "experto" ||
+		a.Programa != "claude-code/2.1" || a.ProgramaLegible != "Claude Code" || a.Afuera {
+		t.Errorf("activa: %+v", a)
+	}
+	if q.Estado != "nunca" || q.Escribiendo || q.Rol != "" || q.Programa != "" {
+		t.Errorf("sin uso: %+v", q)
+	}
+}
+
+func TestHallPatchLlaveTitular(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	_, l, _ := e.ed.CrearLlave("ana@x.com", casa, "k", edificio.OpcionesLlave{Afuera: true})
+	rec := e.api("PATCH", "oficinas/"+casa+"/llaves/"+l.ID, `{"rol":"secretaria","afuera":false,"alcance":["recall"]}`, "ana@x.com")
+	quiero(t, rec, 200)
+	var v struct{ Llave agenteVista }
+	decodificar(t, rec, &v)
+	if v.Llave.Rol != "secretaria" || v.Llave.Afuera || len(v.Llave.Alcance) != 1 {
+		t.Fatalf("respuesta: %+v", v.Llave)
+	}
+	got := listaAgentes(t, e, casa, "ana@x.com")[0]
+	if got.Rol != "secretaria" || got.Afuera || len(got.Alcance) != 1 {
+		t.Fatalf("no quedó: %+v", got)
+	}
+	// Un rol que no existe es un 400 con su texto, no un 500.
+	rec = e.api("PATCH", "oficinas/"+casa+"/llaves/"+l.ID, `{"rol":"jefe"}`, "ana@x.com")
+	quiero(t, rec, 400)
+	if !strings.Contains(rec.Body.String(), "rol") {
+		t.Errorf("mensaje poco claro: %s", rec.Body.String())
+	}
+	quiero(t, e.api("PATCH", "oficinas/"+casa+"/llaves/lk_nada", `{"rol":"experto"}`, "ana@x.com"), 404)
+	quiero(t, e.api("GET", "oficinas/"+casa+"/llaves/"+l.ID, "", "ana@x.com"), 405)
+}
+
+func TestHallPatchLlaveMiembro403(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	e.agregar(t, "bea@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "bea@x.com")
+	_, l, _ := e.ed.CrearLlave("bea@x.com", casa, "de-bea", edificio.OpcionesLlave{})
+	quiero(t, e.api("PATCH", "oficinas/"+casa+"/llaves/"+l.ID, `{"rol":"experto","afuera":false}`, "bea@x.com"), 403)
+	for _, x := range e.ed.LlavesDe(casa) {
+		if x.ID == l.ID && (x.Rol != "" || !x.Afuera) {
+			t.Fatalf("la miembro no puede cambiarla: %+v", x)
+		}
+	}
+}
+
+func TestHallPatchLlaveRaiz403(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	_, l, _ := e.ed.CrearLlave("ana@x.com", casa, "k", edificio.OpcionesLlave{})
+	quiero(t, e.apiRaiz("PATCH", "oficinas/"+casa+"/llaves/"+l.ID, `{"rol":"experto"}`), 403)
+}
+
+func TestHallCrearLlaveMiembroIgnoraRol(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	e.agregar(t, "bea@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "bea@x.com")
+	rec := e.api("POST", "oficinas/"+casa+"/llaves", `{"nombre":"de-bea","rol":"secretaria","afuera":false}`, "bea@x.com")
+	quiero(t, rec, 201)
+	var v struct{ Llave agenteVista }
+	decodificar(t, rec, &v)
+	if v.Llave.Rol != "" || !v.Llave.Afuera {
+		t.Fatalf("la llave de una miembro nace sin rol y de afuera: %+v", v.Llave)
+	}
+}
+
+func TestHallCrearLlaveTitularNaceDeAfueraPorDefecto(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	var v struct{ Llave agenteVista }
+	rec := e.api("POST", "oficinas/"+casa+"/llaves", `{"nombre":"sin-decir"}`, "ana@x.com")
+	quiero(t, rec, 201)
+	decodificar(t, rec, &v)
+	if v.Llave.Rol != "" || !v.Llave.Afuera {
+		t.Fatalf("sin decir nada: sin rol y de afuera: %+v", v.Llave)
+	}
+	rec = e.api("POST", "oficinas/"+casa+"/llaves", `{"nombre":"de-casa","rol":"experto","afuera":false}`, "ana@x.com")
+	quiero(t, rec, 201)
+	decodificar(t, rec, &v)
+	if v.Llave.Rol != "experto" || v.Llave.Afuera {
+		t.Fatalf("lo que eligió la titular: %+v", v.Llave)
+	}
+	quiero(t, e.api("POST", "oficinas/"+casa+"/llaves", `{"nombre":"mal","rol":"jefe"}`, "ana@x.com"), 400)
+}

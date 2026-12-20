@@ -447,7 +447,7 @@ func TestCambiarLlaveQuedaEnLaAuditoria(t *testing.T) {
 	e, _, dir := nuevo(t)
 	id := equipoDe(t, e)
 	e.HerramientasValidas([]string{"recall"})
-	_, l, _ := e.CrearLlave("ana@x.com", id, "agente-x", OpcionesLlave{})
+	_, l, _ := e.CrearLlave("ana@x.com", id, "agente-x", OpcionesLlave{Afuera: true})
 	rol, no, al := RolExperto, false, []string{"recall"}
 	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &rol, Afuera: &no, Alcance: &al}); err != nil {
 		t.Fatal(err)
@@ -473,5 +473,34 @@ func TestCambiarLlaveRevocadaNo(t *testing.T) {
 	rol := RolExperto
 	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &rol}); !errors.Is(err, ErrLlaveNoExiste) {
 		t.Fatalf("revocada: %v", err)
+	}
+}
+
+func TestCambiarLlaveSinCambioNoEscribeNiAudita(t *testing.T) {
+	e, _, dir := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, _ := e.CrearLlave("ana@x.com", id, "k", OpcionesLlave{Rol: RolExperto, Afuera: true})
+	auditoria := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, "auditoria.jsonl"))
+		return string(b)
+	}
+	antes := auditoria()
+	var escrituras int
+	orig := escribir
+	escribir = func(ruta string, b []byte, m os.FileMode) error { escrituras++; return orig(ruta, b, m) }
+	defer func() { escribir = orig }()
+
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{}); err != nil {
+		t.Fatal(err)
+	}
+	igual, si := RolExperto, true
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &igual, Afuera: &si}); err != nil {
+		t.Fatal(err)
+	}
+	if escrituras != 0 {
+		t.Errorf("sin cambio no se escribe a disco: %d escrituras", escrituras)
+	}
+	if auditoria() != antes {
+		t.Errorf("sin cambio no se audita: %s", auditoria())
 	}
 }

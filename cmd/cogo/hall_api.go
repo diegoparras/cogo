@@ -89,6 +89,7 @@ var erroresConocidos = []struct {
 	{edificio.ErrNombreLargo, http.StatusBadRequest},
 	{edificio.ErrVenceInvalido, http.StatusBadRequest},
 	{edificio.ErrAlcanceInvalido, http.StatusBadRequest},
+	{edificio.ErrRolInvalido, http.StatusBadRequest},
 	{edificio.ErrVinculoConsigoMisma, http.StatusBadRequest},
 }
 
@@ -454,6 +455,10 @@ func (h *hallAPI) oficinas(w http.ResponseWriter, r *http.Request, a actor, part
 			noEncontrado(w)
 			return
 		}
+		if len(partes) == 3 && partes[1] == "llaves" {
+			h.cambiarLlave(w, r, a, partes[0], partes[2])
+			return
+		}
 		h.accion(w, r, a, partes[0], partes[1], len(partes) == 3)
 	}
 }
@@ -692,17 +697,33 @@ type llaveVista struct {
 	RevocadaPor   string   `json:"revocada_por,omitempty"`
 	PuedeRevocar  bool     `json:"puede_revocar"`
 	CreadorNombre string   `json:"creador_nombre"`
+	// Lo del agente (diseño 7.5): qué programa es, qué rol tiene y en qué anda.
+	Programa          string `json:"programa"`
+	ProgramaLegible   string `json:"programa_legible"`
+	Rol               string `json:"rol"`
+	Afuera            bool   `json:"afuera"`
+	UltimaHerramienta string `json:"ultima_herramienta"`
+	Estado            string `json:"estado"`
+	Escribiendo       bool   `json:"escribiendo"`
 }
 
 // vistaLlave copia campo por campo: nunca sale el hash ni nada que no esté acá.
-func vistaLlave(l edificio.Llave, quien func(string) personaVista, yo string, titular bool) llaveVista {
+func vistaLlave(ed *edificio.Edificio, l edificio.Llave, quien func(string) personaVista, yo string, titular bool) llaveVista {
 	al := l.Alcance
 	if al == nil {
 		al = []string{}
 	}
+	est := ed.EstadoDe(l, time.Now())
+	l = ed.ActividadDe(l) // el último uso, el programa y la herramienta de memoria van por encima de lo del disco
+	legible := ""
+	if l.Programa != "" {
+		legible = edificio.ProgramaLegible(l.Programa)
+	}
 	return llaveVista{ID: l.ID, Nombre: l.Nombre, Creador: l.Creador, Creada: l.Creada, UltimoUso: l.UltimoUso, Vence: l.Vence,
 		SoloLectura: l.SoloLectura, Alcance: al, RevocadaEl: l.RevocadaEl, RevocadaPor: l.RevocadaPor,
-		PuedeRevocar: l.RevocadaEl == "" && (titular || l.Creador == yo), CreadorNombre: quien(l.Creador).Nombre}
+		PuedeRevocar: l.RevocadaEl == "" && (titular || l.Creador == yo), CreadorNombre: quien(l.Creador).Nombre,
+		Programa: l.Programa, ProgramaLegible: legible, Rol: l.Rol, Afuera: l.Afuera, UltimaHerramienta: l.UltimaHerramienta,
+		Estado: est.Estado, Escribiendo: est.Escribiendo}
 }
 
 func (h *hallAPI) llaves(w http.ResponseWriter, r *http.Request, a actor, id string) {
@@ -717,17 +738,22 @@ func (h *hallAPI) llaves(w http.ResponseWriter, r *http.Request, a actor, id str
 			Vence       string   `json:"vence"`
 			SoloLectura bool     `json:"solo_lectura"`
 			Alcance     []string `json:"alcance"`
+			Rol         string   `json:"rol"`
+			Afuera      *bool    `json:"afuera"`
 		}
 		if !leer(w, r, &b) {
 			return
 		}
-		secreto, l, err := h.p.Edificio.CrearLlave(a.correo, id, b.Nombre, edificio.OpcionesLlave{Vence: b.Vence, SoloLectura: b.SoloLectura, Alcance: b.Alcance})
+		// Sin decir nada, la llave nace de afuera (y sin rol): lo de la casa se elige a propósito.
+		afuera := b.Afuera == nil || *b.Afuera
+		secreto, l, err := h.p.Edificio.CrearLlave(a.correo, id, b.Nombre, edificio.OpcionesLlave{Vence: b.Vence,
+			SoloLectura: b.SoloLectura, Alcance: b.Alcance, Rol: b.Rol, Afuera: afuera})
 		if err != nil {
 			hallFallo(w, err)
 			return
 		}
 		// El secreto sale acá y en ningún otro lado: ni en el log ni en la auditoría ni en las listas.
-		hallJSON(w, http.StatusCreated, map[string]any{"secreto": secreto, "llave": vistaLlave(l, h.nombres(), a.correo, titular)})
+		hallJSON(w, http.StatusCreated, map[string]any{"secreto": secreto, "llave": vistaLlave(h.p.Edificio, l, h.nombres(), a.correo, titular)})
 		return
 	}
 	quien := h.nombres()
@@ -736,9 +762,41 @@ func (h *hallAPI) llaves(w http.ResponseWriter, r *http.Request, a actor, id str
 		if !titular && l.Creador != a.correo { // un miembro sólo ve las que creó él
 			continue
 		}
-		out = append(out, vistaLlave(l, quien, a.correo, titular))
+		out = append(out, vistaLlave(h.p.Edificio, l, quien, a.correo, titular))
 	}
 	hallJSON(w, http.StatusOK, map[string]any{"llaves": out, "todas": titular})
+}
+
+// cambiarLlave es PATCH oficinas/<id>/llaves/<llave>: el rol, de la casa o de afuera y el alcance. Sólo para
+// titulares (lo hace cumplir edificio.CambiarLlave) y nunca para la llave raíz.
+func (h *hallAPI) cambiarLlave(w http.ResponseWriter, r *http.Request, a actor, id, llaveID string) {
+	if !metodoEs(w, r, http.MethodPatch) {
+		return
+	}
+	_, papel, ok := h.deLaPersona(w, a, id)
+	if !ok {
+		return
+	}
+	var b struct {
+		Rol     *string   `json:"rol"`
+		Afuera  *bool     `json:"afuera"`
+		Alcance *[]string `json:"alcance"`
+	}
+	if !leer(w, r, &b) {
+		return
+	}
+	ed := h.p.Edificio
+	if err := ed.CambiarLlave(a.correo, id, llaveID, edificio.CambioLlave{Rol: b.Rol, Afuera: b.Afuera, Alcance: b.Alcance}); err != nil {
+		hallFallo(w, err)
+		return
+	}
+	for _, l := range ed.LlavesDe(id) {
+		if l.ID == llaveID {
+			hallJSON(w, http.StatusOK, map[string]any{"llave": vistaLlave(ed, l, h.nombres(), a.correo, papel == edificio.PapelTitular)})
+			return
+		}
+	}
+	noEncontrado(w)
 }
 
 func (h *hallAPI) revocar(w http.ResponseWriter, a actor, llaveID string) {

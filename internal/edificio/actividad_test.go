@@ -137,3 +137,28 @@ func TestAnotarUsoLimpiaElPrograma(t *testing.T) {
 		t.Fatal("un programa vacío no borra el conocido")
 	}
 }
+
+func TestEscribiendoUsaLaHoraDeLaHerramienta(t *testing.T) {
+	e, r, _ := nuevo(t)
+	conLecturas(e)
+	persona(t, e, "ana@x.com")
+	_, l := crear(t, e, "ana@x.com", "ana", "agente")
+	e.AnotarUso(l.ID, "", "capture")
+	r.pasan(time.Hour)
+	e.AnotarUso(l.ID, "", "") // un pedido sin herramienta (un ping) no renueva la herramienta
+	st := e.EstadoDe(l, r.ahora())
+	if st.Estado != "activo" || st.Escribiendo {
+		t.Fatalf("capture de hace 1 h y ping de ahora: %+v, quería activo sin escribir", st)
+	}
+	e.AnotarUso(l.ID, "", "capture")
+	if !e.EstadoDe(l, r.ahora()).Escribiendo {
+		t.Fatal("capture de ahora tiene que figurar escribiendo")
+	}
+}
+
+func TestLimpiarProgramaSacaCaracteresDeFormato(t *testing.T) {
+	got := limpiarPrograma("Cla\u202eude\u200b Code\ufeff")
+	if got != "Claude Code" {
+		t.Fatalf("quedó %q", got)
+	}
+}
