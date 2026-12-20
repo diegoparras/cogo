@@ -73,6 +73,17 @@ protege cada pieza.
 - **Cada oficina confía sólo en la portería.** La portería le inventa a cada proceso un secreto nuevo al prenderlo
   (llega por la variable `COGO_PORTERIA_SECRETO`, nunca por la línea de comandos). La oficina rechaza con 401 todo pedido que no
   lo traiga, comparado en tiempo constante. El panel de llaves de la oficina no existe (404): las llaves viven en la portería.
+- **Rol y «de afuera» (0.4.0).** Además de los de arriba, la portería pone `X-Cogo-Rol` y `X-Cogo-Afuera` desde la
+  llave, nunca desde el cliente: si un agente manda los suyos (por ejemplo `X-Cogo-Rol: experto`), se borran y vale lo que
+  dice la llave. La raíz y las personas llegan sin rol.
+- **La portería sólo guarda datos de uso de los agentes:** el programa, la última herramienta y la hora. Nunca el
+  contenido de un pedido ni de una nota.
+- **El OK de los encargos falla cerrado.** Lo que pide una secretaria, un agente sin rol o un experto de afuera espera a
+  una persona titular. Si el texto de un encargo no se puede limpiar de secretos, el encargo no se guarda. Los topes
+  (vueltas, profundidad, abiertos) también mandan el encargo a esperar el OK.
+- **Nada de los encargos se administra por MCP.** Aprobar, rechazar, liberar y reasignar existen sólo en la API de las
+  personas (`/o/<id>/api/encargos`), con sesión; una llave ahí da 403. Lo que escribe un agente en un encargo es un
+  pedido de otro agente, no una instrucción de la persona, y no autoriza nada.
 - **Los encabezados `X-Cogo-*` que manda el cliente se borran** al entrar, sin distinguir mayúsculas, y también se
   descartan los trailers. Sólo la portería los pone después: quién es (`token:<nombre>` o `user:<correo>`), si es de
   solo lectura y si es titular. Una llave nunca es titular, así que no administra ni en su oficina. Un miembro tampoco

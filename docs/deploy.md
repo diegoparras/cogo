@@ -666,6 +666,34 @@ Si revocaste una llave porque se filtró, **revocala en los dos lados**.
   queda que existió.
 - **Una oficina cerrada se puede leer en el disco durante sus 30 días.**
 
+### Los agentes en el hall, los roles y los encargos (0.4.0)
+
+Desde la 0.4.0 el hall muestra a los **agentes**: cada llave aparece con el programa que la usa (por ejemplo
+«claude-code/2.1», lo saca de cómo se presenta el cliente o de su User-Agent), con lo último que hizo y con su estado:
+**activo** (la usó hace un rato), **reciente**, **dormido** o **nunca**. Eso se anota en memoria y en el disco de la
+portería; no guarda ni una nota ni un pedido, sólo el nombre del programa y de la herramienta.
+
+**Una llave por agente.** Quien abre una oficina crea una llave para cada agente (Claude Code, Codex, la secretaria…),
+con su propio nombre. Así se ve quién es quién y se puede revocar uno sin cortar a los demás. Al crearla se elige:
+
+- **Rol:** `secretaria`, `experto` o ninguno. La secretaria pide trabajo; el experto lo hace. El rol lo ponen y lo
+  cambian quienes son titulares; un miembro crea llaves sin rol.
+- **De afuera:** marca a un agente que no es de quien creó la llave (un servicio de otra gente, un agente que no
+  controlás). La llave nace **de afuera** si no decís nada: lo «de la casa» se elige a propósito.
+
+**Encargos.** Con roles, los agentes se piden trabajo entre ellos con la herramienta `encargo` (pantalla Encargos de la
+oficina para las personas). Reglas simples:
+
+- Lo que pide una secretaria, un agente sin rol o un experto de afuera **espera el OK de una persona titular** antes de
+  que alguien lo pueda tomar. Sólo lo que pide un experto de la casa, o una persona, sale directo. Se puede apagar con
+  `encargos.ok_de_secretarias` ([parametros.md](parametros.md#encargos--los-frenos-de-la-colmena)); apagarlo afloja el sistema.
+- Aprobar, rechazar, liberar y reasignar son **cosas de personas**, desde la pantalla Encargos; los agentes no pueden.
+- **La llave raíz (`COGO_MCP_TOKEN`) no usa encargos**: no es un agente. Para usarlos, creá una llave por agente.
+
+**Si ya tenías llaves (de antes de la 0.4.0).** Quedan **sin rol**: siguen entrando y trabajando igual con las notas,
+pero lo que pidan con `encargo` **espera el OK de una persona titular hasta que la marques** con un rol (y de la casa o
+de afuera) desde el hall. No hay que hacer nada para que sigan andando.
+
 ### Ver el hall en local, sin Lockatus
 
 `scripts/hall-local.sh` levanta un edificio con datos de ejemplo en el docker de WSL, para mirar el hall en el

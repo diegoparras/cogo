@@ -596,3 +596,195 @@ func TestServidoBajoOficina(t *testing.T) {
 		t.Errorf("alguien sin lugar en la oficina entró: %d", c.Codigo)
 	}
 }
+
+// --- la Colmena y los encargos ---
+
+// llamarMCP llama a una herramienta con el secreto de una llave (y cabeceras extra), por la portería de verdad.
+func (e *edificioReal) llamarMCP(t *testing.T, secreto, nombre string, args map[string]any, cab ...string) (string, bool) {
+	t.Helper()
+	msg, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": nombre, "arguments": args},
+	})
+	cabs := append([]string{"Authorization", "Bearer " + secreto, "Content-Type", "application/json",
+		"Accept", "application/json, text/event-stream", "Mcp-Protocol-Version", "2025-11-25"}, cab...)
+	r := e.pedir(t, "POST", "/mcp", string(msg), cabs...)
+	if r.Codigo != http.StatusOK {
+		t.Fatalf("tools/call %s: esperaba 200, dio %d: %s", nombre, r.Codigo, r.Cuerpo)
+	}
+	cuerpo := r.Cuerpo
+	for _, l := range strings.Split(cuerpo, "\n") {
+		if d, ok := strings.CutPrefix(strings.TrimSpace(l), "data:"); ok && strings.Contains(d, `"result"`) {
+			cuerpo = strings.TrimSpace(d)
+			break
+		}
+	}
+	var out struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(cuerpo), &out); err != nil {
+		t.Fatalf("tools/call %s: respuesta ilegible: %v: %s", nombre, err, r.Cuerpo)
+	}
+	var sb strings.Builder
+	for _, c := range out.Result.Content {
+		sb.WriteString(c.Text)
+	}
+	return sb.String(), out.Result.IsError
+}
+
+// idDeEncargo saca el número de "# Encargo #7 — ...".
+func idDeEncargo(t *testing.T, texto string) int {
+	t.Helper()
+	i := strings.Index(texto, "# Encargo #")
+	if i < 0 {
+		t.Fatalf("no encuentro el encargo en: %s", texto)
+	}
+	var n int
+	if _, err := fmt.Sscanf(texto[i:], "# Encargo #%d", &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// llaveDeAgente crea una llave por la API del hall, como la crea una persona.
+func (e *edificioReal) llaveDeAgente(t *testing.T, correo, oficina, nombre, rol string, afuera bool) (secreto, id string) {
+	t.Helper()
+	cuerpo, _ := json.Marshal(map[string]any{"nombre": nombre, "rol": rol, "afuera": afuera})
+	r := e.comoPersona(t, correo, "POST", "/edificio/api/oficinas/"+oficina+"/llaves", string(cuerpo))
+	if r.Codigo != http.StatusCreated {
+		t.Fatalf("crear llave %s: %d: %s", nombre, r.Codigo, r.Cuerpo)
+	}
+	var out struct {
+		Secreto string `json:"secreto"`
+		Llave   struct {
+			ID string `json:"id"`
+		} `json:"llave"`
+	}
+	if err := json.Unmarshal([]byte(r.Cuerpo), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Secreto, out.Llave.ID
+}
+
+func TestEncargoEnUnaCompartida(t *testing.T) {
+	const ana = "ana@x.com"
+	e := nuevoEdificioReal(t, edificio.OpcionesEncargado{}, ana)
+	o, err := e.ed.AbrirCompartida(ana, "Casa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, _ := e.llaveDeAgente(t, ana, o.ID, "secretaria", "secretaria", true)
+	exp, _ := e.llaveDeAgente(t, ana, o.ID, "experto", "experto", false)
+
+	// La secretaria pide: lo de un agente que no es experto de la casa espera el OK de una persona.
+	txt, esErr := e.llamarMCP(t, sec, "encargo", map[string]any{"accion": "crear", "titulo": "Revisar el informe",
+		"pedido": "Mirá el informe de ventas y decime qué falta.", "para": "rol:experto"})
+	if esErr || !strings.Contains(txt, "state: espera_ok") {
+		t.Fatalf("crear: esperaba espera_ok, dio (error=%v): %s", esErr, txt)
+	}
+	n := idDeEncargo(t, txt)
+
+	// Mientras espera, nadie lo puede tomar.
+	if txt, esErr := e.llamarMCP(t, exp, "encargo", map[string]any{"accion": "tomar", "id": n}); !esErr {
+		t.Fatalf("tomar sin OK tenía que fallar: %s", txt)
+	}
+
+	// Una llave no entra a la API de las personas; la titular sí y lo aprueba.
+	if r := e.pedir(t, "GET", "/o/"+o.ID+"/api/encargos", "", "Authorization", "Bearer "+sec); r.Codigo != http.StatusForbidden && r.Codigo != http.StatusUnauthorized {
+		t.Errorf("una llave en la API de encargos: esperaba 401/403, dio %d: %s", r.Codigo, r.Cuerpo)
+	}
+	r := e.comoPersona(t, ana, "POST", fmt.Sprintf("/o/%s/api/encargos/%d/aprobar", o.ID, n), "{}")
+	if r.Codigo != http.StatusOK {
+		t.Fatalf("aprobar: %d: %s", r.Codigo, r.Cuerpo)
+	}
+
+	for _, paso := range []struct {
+		llave  string
+		args   map[string]any
+		estado string
+	}{
+		{exp, map[string]any{"accion": "tomar", "id": n}, "state: en_curso"},
+		{exp, map[string]any{"accion": "entregar", "id": n, "resultado": "Falta el total de marzo."}, "state: entregado"},
+		{sec, map[string]any{"accion": "aceptar", "id": n}, "state: hecho"},
+	} {
+		txt, esErr := e.llamarMCP(t, paso.llave, "encargo", paso.args)
+		if esErr || !strings.Contains(txt, paso.estado) {
+			t.Fatalf("%v: esperaba %q (error=%v): %s", paso.args["accion"], paso.estado, esErr, txt)
+		}
+	}
+}
+
+func TestAgentesEnElHall(t *testing.T) {
+	const ana = "ana@x.com"
+	e := nuevoEdificioReal(t, edificio.OpcionesEncargado{}, ana)
+	oficina := e.ofi[ana]
+	secreto, id := e.llaveDeAgente(t, ana, oficina, "mi-agente", "experto", false)
+	if _, esErr := e.llamarMCP(t, secreto, "recall", map[string]any{"query": "algo"}, "User-Agent", "claude-code/2.1"); esErr {
+		t.Log("recall dio error de herramienta (no importa para la actividad)")
+	}
+	r := e.comoPersona(t, ana, "GET", "/edificio/api/oficinas/"+oficina+"/llaves", "")
+	if r.Codigo != http.StatusOK {
+		t.Fatalf("listar llaves: %d: %s", r.Codigo, r.Cuerpo)
+	}
+	var crudo struct {
+		Llaves []map[string]any `json:"llaves"`
+	}
+	if err := json.Unmarshal([]byte(r.Cuerpo), &crudo); err != nil {
+		t.Fatal(err)
+	}
+	var vista map[string]any
+	for _, l := range crudo.Llaves {
+		if l["id"] == id {
+			vista = l
+		}
+	}
+	if vista == nil {
+		t.Fatalf("la llave %s no aparece en el hall: %s", id, r.Cuerpo)
+	}
+	if vista["estado"] != "activo" {
+		t.Errorf("estado: esperaba activo, dio %v", vista["estado"])
+	}
+	if p, _ := vista["programa"].(string); !strings.HasPrefix(p, "claude-code") {
+		t.Errorf("programa: %v", vista["programa"])
+	}
+	if p, _ := vista["programa_legible"].(string); p == "" {
+		t.Errorf("programa_legible vacío")
+	}
+	if vista["ultima_herramienta"] != "recall" || vista["rol"] != "experto" {
+		t.Errorf("herramienta/rol: %v / %v", vista["ultima_herramienta"], vista["rol"])
+	}
+}
+
+func TestRolFalsoNoPasa(t *testing.T) {
+	const ana = "ana@x.com"
+	e := nuevoEdificioReal(t, edificio.OpcionesEncargado{}, ana)
+	oficina := e.ofi[ana]
+	// Una llave sin rol (como las de antes de la 0.4.0) que se declara experta y "de la casa" por sus cabeceras.
+	secreto, _, err := e.ed.CrearLlave(ana, oficina, "sin-rol", edificio.OpcionesLlave{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt, esErr := e.llamarMCP(t, secreto, "encargo", map[string]any{"accion": "crear", "titulo": "Algo", "pedido": "Hacé algo.", "para": "cualquiera"},
+		"X-Cogo-Rol", "experto", "X-Cogo-Afuera", "false", "X-Cogo-Quien", "token:otra")
+	if esErr || !strings.Contains(txt, "state: espera_ok") {
+		t.Fatalf("lo que pide una llave sin rol tenía que esperar OK (error=%v): %s", esErr, txt)
+	}
+	if !strings.Contains(txt, "token:sin-rol") {
+		t.Errorf("el pedido tenía que ir a nombre de la llave y no de lo que dijo el cliente: %s", txt)
+	}
+	// Una llave con rol no entra a la API de las personas.
+	sec, _ := e.llaveDeAgente(t, ana, oficina, "secre", "secretaria", true)
+	for _, ruta := range []string{"/o/" + oficina + "/api/encargos", "/o/" + oficina + "/api/encargos/1/aprobar"} {
+		for _, m := range []string{"GET", "POST"} {
+			r := e.pedir(t, m, ruta, "{}", "Authorization", "Bearer "+sec, "Content-Type", "application/json")
+			if r.Codigo != http.StatusForbidden && r.Codigo != http.StatusUnauthorized {
+				t.Errorf("%s %s con llave: esperaba 401/403, dio %d", m, ruta, r.Codigo)
+			}
+		}
+	}
+}

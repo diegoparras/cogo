@@ -121,6 +121,8 @@ cogo init && cogo serve -http 127.0.0.1:8080 -vault ./vault
 ```
 </details>
 
+> **Colmena (0.4.0):** en el edificio, cada agente tiene su llave con un rol (secretaria o experto), aparece en el hall y se piden trabajo entre ellos con la herramienta `encargo`; lo que pide una secretaria espera el OK de una persona. Mirá la [guía de deploy](docs/deploy.md#los-agentes-en-el-hall-los-roles-y-los-encargos-040).
+
 > **Edificio (0.3.0):** `cogo edificio` corre varias oficinas, cada una con su vault y sus llaves, detrás de un mismo login; `cogo serve` sigue igual, salvo el arreglo de seguridad del sólo lectura de la 0.3.0. Mirá la [guía de deploy](docs/deploy.md#17-el-edificio-de-oficinas).
 
 ## Conectarlo a tu agente
