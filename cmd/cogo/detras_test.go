@@ -147,3 +147,17 @@ func TestServeSueltoIgual(t *testing.T) {
 		t.Error("--confinar sin --detras-de-porteria tiene que dar error")
 	}
 }
+
+// La purga es irreversible: de titulares. Restaurar queda abierto a los miembros.
+func TestDetrasPurgaEsDeTitulares(t *testing.T) {
+	h := handlerDetras(t, t.TempDir(), opcionesServe{})
+	if c := pedirDetras(h, "POST", "/api/trash?action=purge&id=x", "", false).Code; c != http.StatusForbidden {
+		t.Errorf("miembro purgando: esperaba 403, dio %d", c)
+	}
+	if c := pedirDetras(h, "POST", "/api/trash?action=purge&id=x", "", true).Code; c == http.StatusForbidden || c == http.StatusUnauthorized {
+		t.Errorf("titular purgando: no debería frenarse, dio %d", c)
+	}
+	if c := pedirDetras(h, "POST", "/api/trash?action=restore&id=x", "", false).Code; c == http.StatusForbidden {
+		t.Errorf("miembro restaurando: no debería dar 403")
+	}
+}

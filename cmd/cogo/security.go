@@ -115,6 +115,12 @@ var rutasDeAdministracionEnPorteria = []string{"/api/delete", "/api/mandate"}
 
 func esRutaDeAdministracion(path string) bool { return enLista(path, rutasDeAdministracion) }
 
+// esPurga: vaciar la papelera para siempre (POST /api/trash?action=purge) es
+// irreversible; en una oficina compartida es de las titulares. Restaurar no.
+func esPurga(r *http.Request) bool {
+	return r.URL.Path == "/api/trash" && r.URL.Query().Get("action") == "purge"
+}
+
 func enLista(path string, lista []string) bool {
 	for _, p := range lista {
 		if path == p || strings.HasPrefix(path, p+"/") {
@@ -130,7 +136,7 @@ func enLista(path string, lista []string) bool {
 func enforceAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		admin := esRutaDeAdministracion(r.URL.Path) ||
-			(auth.DetrasDePorteriaReq(r) && enLista(r.URL.Path, rutasDeAdministracionEnPorteria))
+			(auth.DetrasDePorteriaReq(r) && (enLista(r.URL.Path, rutasDeAdministracionEnPorteria) || esPurga(r)))
 		if admin && !auth.EsAdmin(r) {
 			http.Error(w, "esta operación es de administración: requiere la raíz o una sesión de persona, no un token emitido", http.StatusForbidden)
 			return
