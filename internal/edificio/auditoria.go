@@ -2,6 +2,7 @@ package edificio
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 )
@@ -42,4 +43,14 @@ func (e *Edificio) anotar(es ...entrada) error {
 		}
 	}
 	return f.Close()
+}
+
+// Registrar anota un renglón suelto en la auditoría, sin cambiar nada más: la portería lo usa para lo que
+// rechaza (una llave que pide una herramienta fuera de su alcance). Si no se puede escribir, lo dice en el log.
+func (e *Edificio) Registrar(quien, que, oficina, a string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.anotar(ent(quien, que, oficina, a)); err != nil {
+		log.Printf("edificio: no se pudo anotar en la auditoría: %v", err)
+	}
 }

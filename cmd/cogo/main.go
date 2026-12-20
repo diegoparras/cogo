@@ -58,6 +58,8 @@ func main() {
 		os.Exit(cmdHook(args))
 	case "serve":
 		err = cmdServe(args)
+	case "edificio":
+		err = cmdEdificio(args)
 	case "sellar":
 		err = cmdSellar(args)
 	case "sellos":
@@ -109,6 +111,8 @@ commands:
   lint                 deterministic checks + (optional) LLM contradiction scan
   serve                run as an MCP server over stdio (any LLM connects); -http for HTTP,
                        -sin-radiografias to leave guard and xray out (14 tools instead of 16)
+  edificio             run the building: the front desk that logs people in and hands each
+                       request to the right office (-http, -dir; needs COGO_ADMINS)
   sellar               publish the journal head so history can be proven later
   sellos               check every published seal against today's journal
   agents               print an AGENTS.md/CLAUDE.md that teaches an agent the COGO protocol

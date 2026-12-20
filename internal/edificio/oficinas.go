@@ -14,6 +14,9 @@ import (
 
 // --- consultas ---
 
+// Dir es la carpeta del edificio.
+func (e *Edificio) Dir() string { return e.dir }
+
 func (e *Edificio) EsAdmin(correo string) bool { return e.admins[Normalizar(correo)] }
 
 // EsPersona es verdadero para quien está en la lista y para quienes administran por COGO_ADMINS.

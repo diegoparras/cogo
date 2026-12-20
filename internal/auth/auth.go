@@ -51,8 +51,29 @@ type Auth struct {
 	// matched. Wired by the server so this package stays free of the store's I/O.
 	verify func(secret string) (label string, readOnly bool, ok bool)
 
+	// permitido, si está, decide qué correos pueden tener sesión (el edificio:
+	// sólo las personas de la lista). Sin él, entra cualquiera que pase Lockatus.
+	permitido func(correo string) bool
+
 	mu    sync.Mutex
 	flows map[string]flow // login state -> PKCE verifier + nonce
+}
+
+// SetPermitido pone el filtro de correos del edificio. Al volver de Lockatus, un
+// correo no permitido no recibe sesión; y en cada pedido, una sesión de un correo
+// que dejó de ser permitido deja de valer. Sin llamarlo, todo como siempre.
+func (a *Auth) SetPermitido(f func(correo string) bool) { a.permitido = f }
+
+// Sesion devuelve el correo de la sesión de persona del pedido (cookie), si hay
+// una vigente y su correo sigue permitido.
+func (a *Auth) Sesion(r *http.Request) (correo string, ok bool) {
+	if !a.federated {
+		return "", false
+	}
+	if s := a.session(r); s != nil {
+		return s.Email, true
+	}
+	return "", false
 }
 
 // SetVerifier wires the issued-token store's check into the gate (see
@@ -318,6 +339,16 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	var c claims
 	_ = idToken.Claims(&c)
+	a.iniciar(w, r, c)
+}
+
+// iniciar da la sesión a quien volvió de Lockatus, salvo que su correo no esté
+// permitido: entonces no hay sesión y se le dice por qué.
+func (a *Auth) iniciar(w http.ResponseWriter, r *http.Request, c claims) {
+	if a.permitido != nil && !a.permitido(c.Email) {
+		http.Error(w, "Esta cuenta no tiene acceso a este edificio.", http.StatusForbidden)
+		return
+	}
 	a.setSession(w, session{Email: c.Email, Name: c.Name, Role: c.Role, Exp: time.Now().Add(sessionTTL).UnixMilli()})
 	http.Redirect(w, r, "/", http.StatusFound)
 }
@@ -395,6 +426,9 @@ func (a *Auth) session(r *http.Request) *session {
 	}
 	var s session
 	if json.Unmarshal(raw, &s) != nil || time.Now().UnixMilli() > s.Exp {
+		return nil
+	}
+	if a.permitido != nil && !a.permitido(s.Email) {
 		return nil
 	}
 	return &s
