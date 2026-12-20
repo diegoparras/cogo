@@ -181,7 +181,7 @@ func (e *Edificio) crearCarpeta(carpeta string) error {
 // cerrar deja la oficina cerrada: carpeta a cerradas/<id>-<AAAAMMDD>, sin invitaciones ni pedido.
 // Los miembros quedan: los que eran titulares la pueden reabrir durante 30 días.
 // Revoca todas las llaves de la oficina; quien cierra queda como quien las revocó y lo que hay que anotar vuelve en las entradas.
-// Acá va a engancharse cortar sus vínculos (tarea 6).
+// También corta sus vínculos propuestos y activos.
 func (e *Edificio) cerrar(o *Oficina, quien string) ([]entrada, error) {
 	destino := filepath.Join(e.dir, "cerradas", o.ID+"-"+e.ahora().UTC().Format("20060102"))
 	if err := e.mover(o, "oficinas", destino); err != nil {
@@ -190,7 +190,8 @@ func (e *Edificio) cerrar(o *Oficina, quien string) ([]entrada, error) {
 	o.CerradaEl = e.ts()
 	o.Cierre = nil
 	o.Invitaciones = nil
-	return e.revocarLlaves(quien, func(l Llave) bool { return l.Oficina == o.ID }), nil
+	ents := e.revocarLlaves(quien, func(l Llave) bool { return l.Oficina == o.ID })
+	return append(ents, e.cortarVinculos(o.ID, quien)...), nil
 }
 
 func (e *Edificio) reabrir(o *Oficina) error {
@@ -600,6 +601,7 @@ func (e *Edificio) Vencer() ([]string, error) {
 			}
 		}
 		e.llaves = vivas
+		e.sinVinculosDeOficinasQueNoEstan(quedan)
 		return ents, nil
 	})
 	if err != nil {

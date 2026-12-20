@@ -130,6 +130,7 @@ type Edificio struct {
 	personas     []Persona
 	oficinas     []*Oficina
 	llaves       []Llave
+	vinculos     []Vinculo
 	herramientas map[string]bool // nombres que un alcance puede nombrar (HerramientasValidas)
 	deshacer     []func()        // efectos en disco de la operación en curso, para volver atrás si falla
 }
@@ -163,6 +164,14 @@ func Abrir(o Opciones) (*Edificio, error) {
 	}
 	if err := leerJSON(filepath.Join(dir, "llaves.json"), &e.llaves); err != nil {
 		return nil, err
+	}
+	if err := leerJSON(filepath.Join(dir, "vinculos.json"), &e.vinculos); err != nil {
+		return nil, err
+	}
+	for _, v := range e.vinculos {
+		if !IDValido(v.A) || !IDValido(v.B) {
+			return nil, errors.New("vinculos.json: id de oficina inválido")
+		}
 	}
 	for i := range e.personas {
 		p := &e.personas[i]
@@ -204,7 +213,7 @@ func (e *Edificio) guardar() error {
 	for _, par := range []struct {
 		nombre string
 		valor  any
-	}{{"oficinas.json", e.oficinas}, {"llaves.json", e.llaves}, {"personas.json", e.personas}} {
+	}{{"oficinas.json", e.oficinas}, {"llaves.json", e.llaves}, {"vinculos.json", e.vinculos}, {"personas.json", e.personas}} {
 		v := par.valor
 		if par.nombre == "oficinas.json" && len(e.oficinas) == 0 {
 			v = []*Oficina{}
@@ -214,6 +223,9 @@ func (e *Edificio) guardar() error {
 		}
 		if par.nombre == "llaves.json" && len(e.llaves) == 0 {
 			v = []Llave{}
+		}
+		if par.nombre == "vinculos.json" && len(e.vinculos) == 0 {
+			v = []Vinculo{}
 		}
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
@@ -230,10 +242,12 @@ type instantanea struct {
 	personas []Persona
 	oficinas []*Oficina
 	llaves   []Llave
+	vinculos []Vinculo
 }
 
 func (e *Edificio) foto() instantanea {
-	s := instantanea{personas: append([]Persona(nil), e.personas...), llaves: append([]Llave(nil), e.llaves...)}
+	s := instantanea{personas: append([]Persona(nil), e.personas...), llaves: append([]Llave(nil), e.llaves...),
+		vinculos: append([]Vinculo(nil), e.vinculos...)}
 	for _, o := range e.oficinas {
 		c := copiar(*o)
 		s.oficinas = append(s.oficinas, &c)
@@ -253,7 +267,7 @@ func (e *Edificio) cambiar(fn func() ([]entrada, error)) error {
 		err = e.guardar()
 	}
 	if err != nil {
-		e.personas, e.oficinas, e.llaves = antes.personas, antes.oficinas, antes.llaves
+		e.personas, e.oficinas, e.llaves, e.vinculos = antes.personas, antes.oficinas, antes.llaves, antes.vinculos
 		for i := len(e.deshacer) - 1; i >= 0; i-- {
 			e.deshacer[i]()
 		}
