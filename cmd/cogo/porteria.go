@@ -182,6 +182,12 @@ func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.NotFound(w, r)
 				return
 			}
+			// La oficina no puede comparar el Origin con su Host (la portería lo reescribe al proxear), así que la
+			// defensa contra pedidos de otro sitio (CSRF) de lo que cambia algo va acá, igual que en el hall.
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !mismoOrigen(r) {
+				hallError(w, http.StatusForbidden, "El pedido no viene de esta página.")
+				return
+			}
 			p.pasar(w, r, o, "/o/"+id, resto, quien{nombre: "user:" + correo, titular: papel == edificio.PapelTitular}, nil)
 		}
 

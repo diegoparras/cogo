@@ -708,3 +708,41 @@ func TestPersonaYRaizSinRol(t *testing.T) {
 		t.Errorf("persona: %+v", r)
 	}
 }
+
+// El Origin se compara en la portería (ve el Host público); la oficina recibe el Host reescrito.
+func TestPorteriaCSRFEnEscrituraDePersonas(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	id := e.agregar(t, "ana@x.com")
+	ruta := "/o/" + id + "/api/encargos"
+	const publico = "cogo.ejemplo.com"
+	post := func(cab ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "https://"+publico+ruta, strings.NewReader(`{}`))
+		req.Header.Set("X-Prueba-Persona", "ana@x.com")
+		req.Header.Set("Content-Type", "application/json")
+		for i := 0; i+1 < len(cab); i += 2 {
+			req.Header.Set(cab[i], cab[i+1])
+		}
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		return rec
+	}
+	if r := vio(t, post("Origin", "https://"+publico, "Sec-Fetch-Site", "same-origin")); r.Quien != "user:ana@x.com" {
+		t.Fatalf("mismo origen: %+v", r)
+	}
+	if c := post().Code; c != http.StatusOK {
+		t.Errorf("sin Origin (como el hall): %d", c)
+	}
+	for _, cab := range [][]string{{"Origin", "https://malo.example"}, {"Sec-Fetch-Site", "cross-site"}} {
+		rec := post(cab...)
+		if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), `"oficina"`) {
+			t.Errorf("%v: esperaba 403 sin llegar a la oficina, dio %d %s", cab, rec.Code, rec.Body.String())
+		}
+	}
+	// Los GET no se tocan, aunque vengan de otro sitio.
+	req := httptest.NewRequest("GET", "https://"+publico+ruta, nil)
+	req.Header.Set("X-Prueba-Persona", "ana@x.com")
+	req.Header.Set("Origin", "https://malo.example")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	vio(t, rec)
+}

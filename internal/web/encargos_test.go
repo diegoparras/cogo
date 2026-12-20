@@ -265,12 +265,6 @@ func TestAPIEncargosDefensasDeEscritura(t *testing.T) {
 		mux.ServeHTTP(rec, r)
 		return rec.Code
 	}
-	if c := hacer(func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }); c != 403 {
-		t.Errorf("otro sitio: %d", c)
-	}
-	if c := hacer(func(r *http.Request) { r.Header.Set("Origin", "https://malo.example") }); c != 403 {
-		t.Errorf("origen ajeno: %d", c)
-	}
 	if c := hacer(func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }); c != 415 {
 		t.Errorf("no es JSON: %d", c)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/edificio"
+	"github.com/diegoparras/cogo/internal/encargo"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -414,5 +415,43 @@ func TestAlcanceSinEncargoRechazado(t *testing.T) {
 	}
 	if c := e.pedido("POST", "/mcp", cuerpo, "Authorization", "Bearer "+con).Code; c != http.StatusOK {
 		t.Errorf("con encargo en el alcance: esperaba 200, dio %d", c)
+	}
+}
+
+// De punta a punta: armarHandler detrás de la portería hasta /api/encargos, con la misma identidad que estampa la portería.
+func TestAPIEncargosPorArmarHandler(t *testing.T) {
+	o := nuevaOficinaDeEncargos(t)
+	pedir := func(metodo, ruta, cuerpo string, titular bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(metodo, ruta, strings.NewReader(cuerpo))
+		req.Header.Set(auth.HdrSecreto, secretoDetras)
+		req.Header.Set(auth.HdrQuien, "user:ana@x.com")
+		req.Header.Set(auth.HdrTitular, boolTexto(titular))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		o.h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := pedir("POST", "/api/encargos", `{"titulo":"Armar informe","pedido":"con números","para":"rol:experto"}`, false); rec.Code != http.StatusCreated {
+		t.Fatalf("crear: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := pedir("GET", "/api/encargos", "", false)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Armar informe") || !strings.Contains(rec.Body.String(), `"pedido":1`) {
+		t.Fatalf("lista: %d %s", rec.Code, rec.Body.String())
+	}
+	// Es el mismo Libro que ve la herramienta MCP.
+	if _, err := encargo.Compartido(o.dir, nil).Ver(1); err != nil {
+		t.Fatalf("el libro de la API no es el compartido: %v", err)
+	}
+	if rec := pedir("POST", "/api/encargos/1/aprobar", `{}`, false); rec.Code != http.StatusForbidden && rec.Code != http.StatusBadRequest {
+		t.Errorf("aprobar sin ser titular: %d", rec.Code)
+	}
+	// La raíz no entra.
+	req := httptest.NewRequest("GET", "/api/encargos", nil)
+	req.Header.Set(auth.HdrSecreto, secretoDetras)
+	req.Header.Set(auth.HdrQuien, "root")
+	rr := httptest.NewRecorder()
+	o.h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("raíz: %d", rr.Code)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -62,21 +61,6 @@ func errorDeEncargoWeb(err error) (int, string) {
 		return http.StatusBadRequest, inval.Motivo
 	}
 	return http.StatusInternalServerError, "No se pudo completar. Probá de nuevo."
-}
-
-// mismoOrigenEncargos es la defensa contra pedidos de otro sitio con la sesión de la persona (CSRF), igual que la
-// del hall: si el navegador dice que viene de otro sitio, o el Origin no es esta dirección, no pasa.
-func mismoOrigenEncargos(r *http.Request) bool {
-	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
-		return false
-	}
-	if o := r.Header.Get("Origin"); o != "" {
-		u, err := url.Parse(o)
-		if err != nil || u.Host != r.Host {
-			return false
-		}
-	}
-	return true
 }
 
 // accionIn son los campos que acepta una acción. Lo que sobre se rechaza.
@@ -217,15 +201,11 @@ var accionesDeEncargo = map[string]bool{
 	"aprobar": true, "rechazar": true, "liberar": true, "reasignar": true,
 }
 
-// escrituraPermitida corre las defensas de todo pedido que cambia algo: método, mismo origen y JSON.
+// escrituraPermitida corre las defensas de todo pedido que cambia algo: método y JSON (el mismo origen lo chequea la portería, que ve el Host público).
 func escrituraPermitida(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		errorEncargos(w, http.StatusMethodNotAllowed, "Ese pedido no se admite acá.")
-		return false
-	}
-	if !mismoOrigenEncargos(r) {
-		errorEncargos(w, http.StatusForbidden, "El pedido viene de otro sitio.")
 		return false
 	}
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
