@@ -219,7 +219,16 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 	if err != nil {
 		return Encargo{}, err
 	}
-	proyecto := strings.TrimSpace(n.Proyecto)
+	proyecto, err := l.limpiar(n.Proyecto)
+	if err != nil {
+		return Encargo{}, err
+	}
+	para := strings.TrimSpace(n.Para)
+	if limpio, err := l.limpiar(para); err != nil {
+		return Encargo{}, err
+	} else if limpio != para {
+		return Encargo{}, ErrInvalido{"el destinatario tiene algo que no se puede guardar"}
+	}
 	switch {
 	case titulo == "":
 		return Encargo{}, ErrInvalido{"el título no puede estar vacío"}
@@ -308,7 +317,7 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 
 // Tomar: un agente al que le llega el encargo lo toma y queda de dueño.
 func (l *Libro) Tomar(quien Actor, id int) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -327,7 +336,7 @@ func (l *Libro) Tomar(quien Actor, id int) (Encargo, error) {
 
 // Soltar: el dueño lo deja y vuelve a pedido.
 func (l *Libro) Soltar(quien Actor, id int) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -347,7 +356,7 @@ func (l *Libro) Comentar(quien Actor, id int, texto string) (Encargo, error) {
 	if err != nil {
 		return Encargo{}, err
 	}
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -386,7 +395,7 @@ func (l *Libro) Entregar(quien Actor, id int, ent Entrega) (Encargo, error) {
 		enlaces = append(enlaces, en)
 	}
 	ent.Enlaces = enlaces
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -406,7 +415,7 @@ func (l *Libro) Entregar(quien Actor, id int, ent Entrega) (Encargo, error) {
 
 // Aceptar: quien lo pidió o una persona da por bueno lo entregado.
 func (l *Libro) Aceptar(quien Actor, id int) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -426,7 +435,7 @@ func (l *Libro) Devolver(quien Actor, id int, motivo string) (Encargo, error) {
 	if err != nil {
 		return Encargo{}, err
 	}
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -451,7 +460,7 @@ func (l *Libro) Cancelar(quien Actor, id int, motivo string) (Encargo, error) {
 	if err != nil {
 		return Encargo{}, err
 	}
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -468,7 +477,7 @@ func (l *Libro) Cancelar(quien Actor, id int, motivo string) (Encargo, error) {
 // Aprobar (titular): lo deja donde iba. Sin dueño pasa a pedido; con dueño
 // (esperaba por un tope) vuelve a en curso. Las vueltas no se reinician.
 func (l *Libro) Aprobar(quien Actor, id int) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -488,7 +497,7 @@ func (l *Libro) Rechazar(quien Actor, id int, motivo string) (Encargo, error) {
 	if err != nil {
 		return Encargo{}, err
 	}
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -507,7 +516,7 @@ func (l *Libro) Rechazar(quien Actor, id int, motivo string) (Encargo, error) {
 
 // Liberar (titular): saca al dueño y lo deja pedido.
 func (l *Libro) Liberar(quien Actor, id int) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -523,7 +532,7 @@ func (l *Libro) Liberar(quien Actor, id int) (Encargo, error) {
 
 // Reasignar (titular): cambia el `para`, sin dueño y pedido.
 func (l *Libro) Reasignar(quien Actor, id int, para string) (Encargo, error) {
-	return l.mutar(id, func(e *Encargo) (evento, error) {
+	return l.mutar(id, quien, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
 		}
@@ -627,7 +636,10 @@ func textoValido(s, que string) error {
 
 // mutar toma el cerrojo, recalcula el estado, deja que `decidir` mire y, si da
 // un evento, lo escribe con el id y la hora.
-func (l *Libro) mutar(id int, decidir func(*Encargo) (evento, error)) (Encargo, error) {
+func (l *Libro) mutar(id int, quien Actor, decidir func(*Encargo) (evento, error)) (Encargo, error) {
+	if quien.ID == "" {
+		return Encargo{}, ErrInvalido{"falta quién lo hace"}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	todos, err := l.plegar()
@@ -788,7 +800,11 @@ func aplicar(e *Encargo, ev evento) {
 			e.Estado = Pedido
 		}
 	case evReasignad:
+		esperaba := e.Estado == EsperaOK // lo que esperaba OK sigue esperándolo: reasignar no lo aprueba
 		e.Para, e.Dueno, e.DuenoDesde, e.Estado, e.Entrega = ev.Para, "", time.Time{}, Pedido, nil
+		if esperaba {
+			e.Estado = EsperaOK
+		}
 	}
 }
 

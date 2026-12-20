@@ -504,3 +504,19 @@ func TestCambiarLlaveSinCambioNoEscribeNiAudita(t *testing.T) {
 		t.Errorf("sin cambio no se audita: %s", auditoria())
 	}
 }
+
+// El mismo alcance en otro orden no es un cambio: no se audita.
+func TestCambiarLlaveAlcanceEnOtroOrdenNoCambia(t *testing.T) {
+	e, _, dir := nuevo(t)
+	id := equipoDe(t, e)
+	e.HerramientasValidas([]string{"recall", "search"})
+	_, l, _ := e.CrearLlave("ana@x.com", id, "k", OpcionesLlave{Alcance: []string{"recall", "search"}})
+	otro := []string{"search", "recall"}
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Alcance: &otro}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "auditoria.jsonl"))
+	if strings.Contains(string(b), "llave.alcance") {
+		t.Fatalf("el mismo alcance en otro orden no se audita: %s", b)
+	}
+}

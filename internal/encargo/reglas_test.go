@@ -339,3 +339,55 @@ func readFile(ruta string) (string, error) {
 	b, err := os.ReadFile(ruta)
 	return string(b), err
 }
+
+// Item 3: reasignar lo que espera OK no lo aprueba por la puerta de atrás.
+func TestReasignarDesdeEsperaOKSigueEsperandoOK(t *testing.T) {
+	l, _ := nuevo(t)
+	e, _ := l.Crear(secretar, NuevoEncargo{Titulo: "t", Pedido: "p", Para: "token:obrero", NecesitaOK: true})
+	if e.Estado != EsperaOK {
+		t.Fatalf("estado %s", e.Estado)
+	}
+	got, err := l.Reasignar(titular, e.ID, "token:otro")
+	if err != nil || got.Para != "token:otro" || got.Estado != EsperaOK {
+		t.Fatalf("reasignar no aprueba: %+v %v", got, err)
+	}
+	if _, err := l.Tomar(otro, e.ID); err == nil {
+		t.Fatal("sigue esperando OK: nadie lo toma")
+	}
+	if got, err := l.Aprobar(titular, e.ID); err != nil || got.Estado != Pedido {
+		t.Fatalf("recién al aprobar pasa a pedido: %+v %v", got, err)
+	}
+}
+
+// Item 4: sin ID de quien actúa no se muta nada.
+func TestSinActorIDNoSeMuta(t *testing.T) {
+	l, dir := nuevo(t)
+	e := crear(t, l, "cualquiera")
+	_, err := l.Tomar(Actor{Rol: "experto"}, e.ID)
+	invalido(t, err, "")
+	if _, err := l.Cancelar(Actor{}, e.ID, "x"); err == nil {
+		t.Fatal("cancelar sin ID")
+	}
+	b, _ := os.ReadFile(dir + "/.cogo/encargos.jsonl")
+	if n := strings.Count(string(b), "\n"); n != 1 {
+		t.Fatalf("sólo el evento de crear: %d líneas", n)
+	}
+}
+
+// Item 1: el proyecto y el destinatario también pasan por el scrub.
+func TestProyectoPasaPorElScrubYParaNoPuedeCambiar(t *testing.T) {
+	l, dir := nuevo(t)
+	r := ReglasPorDefecto()
+	r.Scrub = func(s string) (string, error) { return strings.ReplaceAll(s, "hunter2", "[X]"), nil }
+	l = l.ConReglas(r)
+	e, err := l.Crear(pedidor, NuevoEncargo{Titulo: "t", Pedido: "p", Proyecto: "web hunter2", Para: "cualquiera"})
+	if err != nil || strings.Contains(e.Proyecto, "hunter2") {
+		t.Fatalf("el proyecto se limpia: %+v %v", e, err)
+	}
+	_, err = l.Crear(pedidor, NuevoEncargo{Titulo: "t", Pedido: "p", Para: "token:hunter2"})
+	invalido(t, err, "")
+	b, _ := os.ReadFile(dir + "/.cogo/encargos.jsonl")
+	if strings.Contains(string(b), "hunter2") {
+		t.Fatalf("nada con el secreto se escribe: %s", b)
+	}
+}

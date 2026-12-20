@@ -15,9 +15,26 @@ const archivo = "afuera.json"
 
 var mu sync.Mutex
 
+// pendientes guarda, por carpeta, lo que no se pudo escribir en disco (emisor → si es de afuera). Se suma a lo del
+// archivo al leer: si no se puede escribir la lista, el emisor de afuera igual sigue penalizado (falla cerrado).
+var pendientes = map[string]map[string]bool{}
+
 func ruta(dir string) string { return filepath.Join(dir, ".cogo", archivo) }
 
+// leer es lo del archivo más lo que no se pudo escribir todavía.
 func leer(dir string) map[string]bool {
+	out := leerArchivo(dir)
+	for e, esAfuera := range pendientes[dir] {
+		if esAfuera {
+			out[e] = true
+		} else {
+			delete(out, e)
+		}
+	}
+	return out
+}
+
+func leerArchivo(dir string) map[string]bool {
 	out := map[string]bool{}
 	b, err := os.ReadFile(ruta(dir))
 	if err != nil {
@@ -52,6 +69,18 @@ func Anotar(dir, emisor string, esAfuera bool) error {
 	if set[emisor] == esAfuera {
 		return nil
 	}
+	if err := escribir(dir, set, emisor, esAfuera); err != nil {
+		if pendientes[dir] == nil {
+			pendientes[dir] = map[string]bool{}
+		}
+		pendientes[dir][emisor] = esAfuera
+		return err
+	}
+	delete(pendientes, dir) // lo pendiente ya viaja dentro del archivo
+	return nil
+}
+
+func escribir(dir string, set map[string]bool, emisor string, esAfuera bool) error {
 	if esAfuera {
 		set[emisor] = true
 	} else {

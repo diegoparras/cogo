@@ -64,6 +64,9 @@ type ErrInvalido struct{ Motivo string }
 
 func (e ErrInvalido) Error() string { return "encargo: " + e.Motivo }
 
+// ErrSecreto: el texto parece tener una clave o un secreto y no se guarda. Es un ErrInvalido: la web lo muestra tal cual.
+var ErrSecreto = ErrInvalido{"El texto parece tener una clave o un secreto: sacalo y probá de nuevo."}
+
 // Actor es quien hace algo. ID es `token:<n>` o `user:<correo>`.
 type Actor struct {
 	ID      string

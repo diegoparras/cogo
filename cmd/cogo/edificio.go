@@ -150,6 +150,10 @@ func herramientasDeLecturaMCP() []string {
 	for n := range toolsDeLectura {
 		out = append(out, n)
 	}
+	// Las mixtas (`encargo`) nunca escriben notas: para el hall son lectura.
+	for n := range toolsMixtas {
+		out = append(out, n)
+	}
 	return out
 }
 

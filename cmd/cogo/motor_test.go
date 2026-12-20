@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -108,5 +110,30 @@ func TestAnotarAfueraSoloDeLlaves(t *testing.T) {
 	pedir("token:visita", false)
 	if len(afuera.Emisores(dir)) != 0 {
 		t.Fatalf("la llave dejó de ser de afuera: %v", afuera.Emisores(dir))
+	}
+}
+
+// Cableado como lo arma serve.go: la portería (el Gate) va afuera y anotarAfuera adentro. Aunque la lista no se pueda
+// escribir, el emisor de afuera sigue penalizado.
+func TestAnotarAfueraDetrasDeLaPorteriaFallaCerrado(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".cogo"), []byte("no soy una carpeta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	llego := false
+	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { llego = true; w.WriteHeader(http.StatusNoContent) })
+	h = anotarAfuera(dir)(h)
+	h = auth.DetrasDePorteria(secretoDetras).Gate(h)
+	req := httptest.NewRequest("POST", "/mcp", nil)
+	req.Header.Set(auth.HdrSecreto, secretoDetras)
+	req.Header.Set(auth.HdrQuien, "token:visita")
+	req.Header.Set(auth.HdrAfuera, "1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !llego || rec.Code != http.StatusNoContent {
+		t.Fatalf("el pedido sigue aunque no se pueda escribir: %d", rec.Code)
+	}
+	if !emisoresPenalizados(dir, nil)["token:visita"] {
+		t.Fatal("la llave de afuera tiene que seguir penalizada aunque no se pudo escribir la lista")
 	}
 }

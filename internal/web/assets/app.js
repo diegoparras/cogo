@@ -6,6 +6,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 // resuelven contra el <base> del HTML y funcionan igual en la raíz que bajo
 // /o/<id>/ (el visor de una oficina del edificio). /auth/... queda absoluto: lo
 // atiende la portería. Una prueba (base_test.go) vigila que no vuelva una barra inicial.
+// Excepción a propósito: Encargos pide el `auth/me` RELATIVO (el de la oficina, que dice quién es y si es titular),
+// no el absoluto de la portería.
 const api = (p, opt) => {
   opt = opt || {};
   const tok = localStorage.getItem("cogo.token");
@@ -3662,6 +3664,11 @@ function showTokenGate(withLockatusBack) {
 const ENC_ESTADOS = [["espera_ok", "Espera tu OK"], ["pedido", "Pedido"], ["en_curso", "En curso"],
   ["entregado", "Entregado"], ["hecho", "Hecho"], ["cancelado", "Cancelado"]];
 const ENC_NOMBRE_ESTADO = Object.fromEntries(ENC_ESTADOS);
+// El estado «espera_ok» dice «Espera tu OK» sólo a quien puede darlo (titular); a los demás, «Espera OK».
+function encNombreEstado(estado) {
+  if (estado === "espera_ok" && !(state.meOficina && state.meOficina.titular)) return "Espera OK";
+  return ENC_NOMBRE_ESTADO[estado] || estado;
+}
 const ENC_FINALES = ["hecho", "cancelado"];
 const ENC_EVENTOS = { creado: "lo creó", tomado: "lo tomó", soltado: "lo soltó", comentado: "comentó", entregado: "entregó",
   aceptado: "aceptó la entrega", devuelto: "devolvió la entrega", cancelado: "lo canceló", aprobado: "lo aprobó",
@@ -3687,6 +3694,7 @@ function encActor(actor) {
     const a = el("a", "enc-agente", encNombre(actor));
     a.href = "/edificio/#oficinas/" + encodeURIComponent(encOficina());
     a.title = "Ver al agente en el hall";
+    a.addEventListener("click", ev => ev.stopPropagation()); // dentro de una fila no abre el encargo
     return a;
   }
   return el("span", null, encNombre(actor));
@@ -3694,7 +3702,7 @@ function encActor(actor) {
 function encCuando(iso) { return iso ? haceRato(iso) : "—"; }
 function encFechaLarga(iso) {
   const d = asDate(iso);
-  return d.toLocaleDateString("es-AR") + " " + d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("es-AR") + " " + d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 // Los agentes de la oficina, tal como los ve el hall (las llaves vivas con su estado). Si el pedido falla (no es titular,
@@ -3884,7 +3892,7 @@ async function renderEncargos(main) {
       chips.appendChild(b);
     };
     const nOk = (datos.cuentas || {}).espera_ok || 0;
-    mk("espera_ok", ENC_NOMBRE_ESTADO.espera_ok, nOk, nOk > 0 ? " enc-chip-ok" : "");
+    mk("espera_ok", encNombreEstado("espera_ok"), nOk, nOk > 0 ? " enc-chip-ok" : "");
     mk("", "Todos", todos);
     ENC_ESTADOS.filter(([v]) => v !== "espera_ok").forEach(([v, t]) => mk(v, t, (datos.cuentas || {})[v] || 0));
   }
@@ -3942,7 +3950,7 @@ async function renderEncargos(main) {
       celda(tr, abrir);
       celda(tr, encActor(e.de), el("span", "enc-flecha", " → "), encActor(e.para));
       celda(tr, e.dueno ? encActor(e.dueno) : el("span", "enc-nadie", "—"), ...(e.dueno ? (punto(e.dueno) || []) : []));
-      celda(tr, el("span", "enc-estado enc-e-" + e.estado, ENC_NOMBRE_ESTADO[e.estado] || e.estado));
+      celda(tr, el("span", "enc-estado enc-e-" + e.estado, encNombreEstado(e.estado)));
       celda(tr, el("span", "enc-num", String(e.vueltas || 0)));
       const novedad = el("td"); novedad.appendChild(el("span", "enc-cuando", encCuando(e.novedad)));
       novedad.title = encFechaLarga(e.novedad); tr.appendChild(novedad);
@@ -4026,7 +4034,7 @@ function pintarEncargo(m, e) {
   c.appendChild(el("h3", "enc-titulo", e.titulo));
   const meta = el("div", "enc-meta");
   const par = (k, ...v) => { const d = el("div", "enc-par"); d.appendChild(el("span", "enc-k", k)); const s = el("span", "enc-v"); s.append(...v); d.appendChild(s); meta.appendChild(d); };
-  par("Estado", el("span", "enc-estado enc-e-" + e.estado, ENC_NOMBRE_ESTADO[e.estado] || e.estado));
+  par("Estado", el("span", "enc-estado enc-e-" + e.estado, encNombreEstado(e.estado)));
   par("De", encActor(e.de));
   par("Para", encActor(e.para));
   par("Dueño", e.dueno ? encActor(e.dueno) : el("span", "enc-nadie", "nadie todavía"), ...(e.dueno ? (() => { const p = punto2(e.dueno); return p ? [" ", p] : []; })() : []));
@@ -4196,7 +4204,7 @@ function abrirNuevoEncargo(alCrear) {
     const para = encControlPara(cuerpo, "encNuevoPara");
     const okLinea = el("label", "enc-check");
     const ok = el("input"); ok.type = "checkbox";
-    okLinea.append(ok, el("span", null, " Que espere mi OK antes de empezar"));
+    okLinea.append(ok, el("span", null, " Que espere el OK de una titular antes de empezar"));
     cuerpo.appendChild(okLinea);
     const err = el("div", "enc-error"); err.setAttribute("role", "alert"); cuerpo.appendChild(err);
     const acc = el("div", "modal-acciones enc-acciones");

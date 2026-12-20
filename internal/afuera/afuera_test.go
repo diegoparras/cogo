@@ -63,3 +63,23 @@ func TestAfueraArchivoRoto(t *testing.T) {
 		t.Fatalf("anotar sobre archivo roto: %v", err)
 	}
 }
+
+// Si no se puede escribir la lista, el emisor igual queda anotado en el proceso: fallar cerrado.
+func TestAnotarSinPoderEscribirQuedaEnMemoria(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/.cogo", []byte("no soy una carpeta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Anotar(dir, "token:visita", true); err == nil {
+		t.Fatal("la escritura tenía que fallar")
+	}
+	if !Emisores(dir)["token:visita"] {
+		t.Fatal("el emisor de afuera tiene que seguir penalizado aunque no se pudo escribir")
+	}
+	if err := Anotar(dir, "token:visita", false); err == nil {
+		t.Fatal("la escritura tenía que fallar")
+	}
+	if Emisores(dir)["token:visita"] {
+		t.Fatal("dejó de ser de afuera: sale de la memoria")
+	}
+}

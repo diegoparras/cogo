@@ -237,7 +237,7 @@ var Registro = []Def{
 		"Cuántos encargos sin terminar puede tener pedidos un mismo agente. Las personas no tienen tope.",
 		"Subirlo deja que un agente llene la cola; bajarlo lo frena antes.", false),
 	booleano("encargos.ok_de_secretarias", "pedir OK a lo que piden las secretarias", true,
-		"Lo que pide una secretaria, o un experto de afuera de la casa, espera el OK del titular antes de poder tomarse.",
+		"Lo que pide una secretaria, un experto de afuera de la casa o una llave sin rol espera el OK del titular antes de poder tomarse.",
 		"Apagarlo deja que esos agentes pongan trabajo a otros sin que nadie lo apruebe.", true),
 }
 

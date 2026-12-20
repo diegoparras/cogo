@@ -132,3 +132,19 @@ func TestAppJSSintaxis(t *testing.T) {
 		t.Errorf("node --check assets/app.js: %v\n%s", err, out)
 	}
 }
+
+// Detalles de la pantalla de Encargos: horas de 24 h, el vínculo al hall no abre la fila y el chip de espera dice «OK» sin «tu» a quien no es titular.
+func TestEncargosDetallesDeLaPantalla(t *testing.T) {
+	js := appJS(t)
+	ini := strings.Index(js, "// ---------- encargos ----------")
+	fin := strings.Index(js, "// ---------- fin de encargos ----------")
+	sec := js[ini:fin]
+	for _, quiero := range []string{`hourCycle: "h23"`, `"Espera OK"`, "Que espere el OK de una titular antes de empezar", `ev.stopPropagation()); // dentro de una fila`} {
+		if !strings.Contains(sec, quiero) {
+			t.Errorf("falta en la pantalla de encargos: %s", quiero)
+		}
+	}
+	if strings.Contains(sec, "Que espere mi OK") {
+		t.Error("el texto viejo de la casilla sigue")
+	}
+}

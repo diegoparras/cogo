@@ -666,7 +666,7 @@
       const deLaCasa = h('input', { type: 'checkbox', checked: !l.afuera });
       const alc = controlAlcance(l.alcance);
       cuerpo.push(h('hr', { class: 'ficha-corte' }),
-        campo('Rol', rol, 'La secretaria decide qué se pide y a quién; el experto hace lo que se le encarga. Sin rol, no hace ninguna de las dos cosas.'),
+        campo('Rol', rol, 'La secretaria decide qué se pide y a quién; el experto hace lo que se le encarga. Sin rol, puede pedir (con el OK de una titular) y tomar lo que se le manda por su nombre o a «cualquiera».'),
         h('label', { class: 'tilde campo' }, deLaCasa, h('span', null, 'Es de la casa', h('small', null, 'Si no, es de afuera: el agente de otra persona o de otro servidor, y lo que verifica no llega a verde.'))),
         alc.nodo);
       acciones.push({

@@ -245,7 +245,7 @@ func (e *Edificio) CambiarLlave(correo, id, llaveID string, c CambioLlave) error
 			}
 			ents = append(ents, ent(correo, "llave.afuera", o.ID, l.Nombre+": "+v))
 		}
-		if c.Alcance != nil && !slices.Equal(*c.Alcance, l.Alcance) {
+		if c.Alcance != nil && !mismoAlcance(*c.Alcance, l.Alcance) {
 			l.Alcance = append([]string(nil), *c.Alcance...)
 			v := strings.Join(l.Alcance, ",")
 			if v == "" {
@@ -331,4 +331,12 @@ func (e *Edificio) LlavesDe(id string) []Llave {
 		}
 	}
 	return out
+}
+
+// mismoAlcance compara dos alcances sin importar el orden (sobre copias: no toca los originales).
+func mismoAlcance(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
