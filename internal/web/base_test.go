@@ -1,0 +1,79 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/diegoparras/cogo/internal/auth"
+)
+
+func pedirIndex(t *testing.T, base string) string {
+	t.Helper()
+	s := testServer(t)
+	mux := http.NewServeMux()
+	s.Mount(mux)
+	req := httptest.NewRequest("GET", "/", nil)
+	if base != "" {
+		req.Header.Set(auth.HdrBase, base)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("GET / = %d", rec.Code)
+	}
+	return rec.Body.String()
+}
+
+func TestIndexConBase(t *testing.T) {
+	if h := pedirIndex(t, "/o/casa"); !strings.Contains(h, `<base href="/o/casa/">`) {
+		t.Errorf("falta la base de la oficina:\n%s", h[:300])
+	}
+}
+
+func TestIndexSinBase(t *testing.T) {
+	if h := pedirIndex(t, ""); !strings.Contains(h, `<base href="/">`) {
+		t.Error("sin encabezado debería quedar <base href=\"/\">")
+	}
+}
+
+func TestIndexBaseInvalida(t *testing.T) {
+	for _, malo := range []string{"/o/../x", "/o/Casa", `/o/a"><x`, "/x/casa", "/o/casa/", "/o/-a"} {
+		h := pedirIndex(t, malo)
+		if !strings.Contains(h, `<base href="/">`) || strings.Contains(h, `href="/o/`) {
+			t.Errorf("base %q debería caer a /", malo)
+		}
+	}
+}
+
+func TestIndexConBaseCambiaElETag(t *testing.T) {
+	s := testServer(t)
+	mux := http.NewServeMux()
+	s.Mount(mux)
+	et := func(base string) string {
+		req := httptest.NewRequest("GET", "/", nil)
+		if base != "" {
+			req.Header.Set(auth.HdrBase, base)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Header().Get("ETag")
+	}
+	if et("") == et("/o/casa") {
+		t.Error("el ETag no puede ser el mismo con otra base")
+	}
+}
+
+func TestAppJsSinApiAbsoluta(t *testing.T) {
+	b, err := assetsFS.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(b)
+	for _, malo := range []string{`"/api/`, "`/api/"} {
+		if strings.Contains(js, malo) {
+			t.Errorf("app.js tiene %s: bajo /o/<id>/ iría a la raíz del edificio", malo)
+		}
+	}
+}

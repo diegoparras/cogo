@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="/">
 <title>COGO</title>
 <script>if(localStorage.getItem("cogo.theme")==="dark")document.documentElement.dataset.theme="dark"</script>
-<link rel="icon" type="image/svg+xml" href="/cogo.svg">
-<link rel="stylesheet" href="/fonts.css">
-<link rel="stylesheet" href="/escriba-ui.css">
+<link rel="icon" type="image/svg+xml" href="cogo.svg">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="escriba-ui.css">
 <!-- Sin ?v=: el servidor les pone un ETag derivado del contenido (ver
      internal/web/assets_http.go), así que el navegador revalida solo y no hay
      ningún número que acordarse de subir al tocar el visor. -->
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="app-header">
   <a class="logo-link" href="#" title="COGO">
-    <img class="logo brand" src="/cogo.svg" alt="">
+    <img class="logo brand" src="cogo.svg" alt="">
     <h1>COGO<small>Memoria · Suite Escriba</small></h1>
   </a>
   <span class="sp"></span>
@@ -116,7 +117,7 @@
 
 <div class="login-overlay" id="loginGate">
   <div class="login-card">
-    <img class="logo" src="/cogo.svg" alt="">
+    <img class="logo" src="cogo.svg" alt="">
     <h2>COGO</h2>
     <p class="login-sub" id="loginSub">Cargando…</p>
   </div>
@@ -249,7 +250,7 @@
   </div>
 </div>
 
-<script src="/graph.js"></script>
-<script src="/app.js"></script>
+<script src="graph.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

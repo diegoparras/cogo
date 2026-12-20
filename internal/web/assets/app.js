@@ -2,6 +2,10 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Los caminos de la API van SIN la barra del principio ("api/notes"): así se
+// resuelven contra el <base> del HTML y funcionan igual en la raíz que bajo
+// /o/<id>/ (el visor de una oficina del edificio). /auth/... queda absoluto: lo
+// atiende la portería. Una prueba (base_test.go) vigila que no vuelva una barra inicial.
 const api = (p, opt) => {
   opt = opt || {};
   const tok = localStorage.getItem("cogo.token");
@@ -30,7 +34,7 @@ async function apiOrError(path, opt) {
 // contrato quedaron llamadores tratando la respuesta como lista y reventaban en
 // silencio, dejando la pantalla en blanco. Un único lugar que sepa la forma.
 async function listaNotas(qs) {
-  const r = await apiOrError("/api/notes" + (qs ? "?" + qs : ""));
+  const r = await apiOrError("api/notes" + (qs ? "?" + qs : ""));
   if (r.ok === false) throw new Error(r.error);
   pintarAvisoVault(r.problemas || []);
   return r.notes || [];
@@ -317,7 +321,7 @@ async function buildBlockPicker(host, ta, onInsert, mdWrap) {
   // El token no se puede recuperar (se guarda hasheado): lo pega el usuario.
   const q = new URLSearchParams({ project: state.project || "" });
   if (state.blockToken) q.set("token", state.blockToken);
-  const data = await api("/api/agent-blocks?" + q).catch(() => null);
+  const data = await api("api/agent-blocks?" + q).catch(() => null);
   status.textContent = "";
   if (!data) { status.textContent = "no se pudieron cargar los bloques"; return; }
 
@@ -471,7 +475,7 @@ function editCustomBlock(b, onSaved, emptyHint) {
     const del = el("button", "ghost au-danger", "Borrar");
     del.addEventListener("click", async () => {
       if (!(await confirmDialog({ title: "Borrar bloque", message: "Se elimina «" + b.title + "» del catálogo. Los archivos donde ya lo insertaste no cambian.", confirmText: "Borrar", danger: true }))) return;
-      await api("/api/agent-blocks?id=" + encodeURIComponent(b.id), { method: "DELETE" }).catch(() => null);
+      await api("api/agent-blocks?id=" + encodeURIComponent(b.id), { method: "DELETE" }).catch(() => null);
       close(); if (onSaved) onSaved();
     });
     acts.appendChild(del);
@@ -480,7 +484,7 @@ function editCustomBlock(b, onSaved, emptyHint) {
   save.addEventListener("click", async () => {
     if (!tIn.value.trim() || !ta.value.trim()) { st.textContent = "hace falta título y contenido"; return; }
     save.disabled = true;
-    const r = await api("/api/agent-blocks", { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await api("api/agent-blocks", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: b.id, title: tIn.value.trim(), desc: dIn.value.trim(), markdown: ta.value }) }).catch(() => null);
     save.disabled = false;
     if (r && r.ok) { close(); if (onSaved) onSaved(); }
@@ -519,7 +523,7 @@ function setWorking(elm, text) {
 // saves it; the store re-verifies the hash on the way out.
 async function downloadArtifact(sha) {
   const tok = localStorage.getItem("cogo.token");
-  const res = await fetch("/api/artifact?sha=" + encodeURIComponent(sha), { headers: tok ? { Authorization: "Bearer " + tok } : {} }).catch(() => null);
+  const res = await fetch("api/artifact?sha=" + encodeURIComponent(sha), { headers: tok ? { Authorization: "Bearer " + tok } : {} }).catch(() => null);
   if (!res || !res.ok) { await confirmDialog({ title: "No se pudo bajar", message: "El artefacto no está disponible (¿fue purgado?).", confirmText: "Cerrar" }); return; }
   const blob = await res.blob();
   const a = document.createElement("a");
@@ -720,7 +724,7 @@ function initMenu() {
     e.stopPropagation();
     menu.classList.toggle("hidden");
     if (!menu.classList.contains("hidden")) {
-      try { const c = await api("/api/config"); state.tokens = c.tokens || 0; updateTokenBadge(); } catch (_) {}
+      try { const c = await api("api/config"); state.tokens = c.tokens || 0; updateTokenBadge(); } catch (_) {}
     }
   });
   menu.addEventListener("click", e => e.stopPropagation());
@@ -732,7 +736,7 @@ function initMenu() {
   $("#leasesBtn").addEventListener("click", openLeases);
   $("#repoBtn").addEventListener("click", () => openRepo(null));
   $("#evrootsBtn").addEventListener("click", openEvidenceRoots);
-  $("#exportBtn").addEventListener("click", () => { $("#menu").classList.add("hidden"); window.location.href = "/api/export"; });
+  $("#exportBtn").addEventListener("click", () => { $("#menu").classList.add("hidden"); window.location.href = "api/export"; });
   $("#agentsBtn").addEventListener("click", openAgents);
   $("#aboutBtn").addEventListener("click", () => { mostrarModal($("#aboutModal")); menu.classList.add("hidden"); });
   $("#aboutClose").addEventListener("click", () => ocultarModal($("#aboutModal")));
@@ -791,7 +795,7 @@ function updateTokenBadge() {
 }
 
 async function loadConfig() {
-  const c = await api("/api/config");
+  const c = await api("api/config");
   state.llmConfigured = !!c.llm_configured;
   state.scrubEnabled = !!c.scrub_enabled;
   state.tokens = c.tokens || 0;
@@ -877,7 +881,7 @@ function render() {
 // ---------- vault ----------
 function renderWelcome(main) {
   const w = el("div", "welcome");
-  const img = el("img", "welcome-logo"); img.src = "/cogo.svg"; img.alt = "";
+  const img = el("img", "welcome-logo"); img.src = "cogo.svg"; img.alt = "";
   w.appendChild(img);
   w.appendChild(el("h2", "welcome-h", "Tu vault está vacío"));
   w.appendChild(el("p", "welcome-sub", "COGO recuerda lo que sabés de tu proyecto y le pone un color de confianza. Cada nota dice qué tan confiable es —y por qué."));
@@ -900,11 +904,11 @@ function stateLabel(s) {
 }
 
 async function archiveNote(id) {
-  await api("/api/archive?id=" + encodeURIComponent(id), { method: "POST" });
+  await api("api/archive?id=" + encodeURIComponent(id), { method: "POST" });
   render();
 }
 async function restoreNote(id) {
-  await api("/api/restore?id=" + encodeURIComponent(id), { method: "POST" });
+  await api("api/restore?id=" + encodeURIComponent(id), { method: "POST" });
   render();
 }
 async function deleteNote(id) {
@@ -917,7 +921,7 @@ async function deleteNote(id) {
     danger: true,
   });
   if (!ok) return;
-  await api("/api/delete?id=" + encodeURIComponent(id), { method: "POST" });
+  await api("api/delete?id=" + encodeURIComponent(id), { method: "POST" });
   render();
 }
 
@@ -973,7 +977,7 @@ async function renderVault(main) {
     if (st.to) p.set("to", st.to);
     p.set("limit", st.limit); p.set("offset", st.offset);
     if (state.showArchived) p.set("archived", "1");
-    return "/api/notes?" + p;
+    return "api/notes?" + p;
   }
 
   // Los filtros se dibujan una vez por carga: si se reconstruyeran con cada
@@ -1047,7 +1051,7 @@ async function renderVault(main) {
   });
 
   // Vault vacío de verdad (sin filtros): la bienvenida en vez de una lista vacía.
-  const primera = await apiOrError("/api/notes?limit=1" + (state.showArchived ? "&archived=1" : ""));
+  const primera = await apiOrError("api/notes?limit=1" + (state.showArchived ? "&archived=1" : ""));
   if (primera.ok !== false && !primera.total && !st.q && !state.project && !st.author) {
     main.textContent = ""; renderWelcome(main); return;
   }
@@ -1504,7 +1508,7 @@ async function renderFresh(main) {
     const btn = el("button", "mini ghost", "revalidar");
     btn.addEventListener("click", async () => {
       btn.disabled = true;
-      await api("/api/verify?id=" + encodeURIComponent(r.id), { method: "POST" });
+      await api("api/verify?id=" + encodeURIComponent(r.id), { method: "POST" });
       render();
     });
     row.appendChild(btn);
@@ -1521,7 +1525,7 @@ async function renderAgents(main) {
   viewHead(main, "Suite Escriba · Memoria", "Agentes",
     "Los archivos de instrucciones que tus agentes (Claude Code, Cursor, Copilot, Gemini…) leen al arrancar. Editálos, versionálos, y meteles la plantilla del protocolo o contexto coloreado del vault. Se guardan en tu vault.");
 
-  const data = await api("/api/agent-docs");
+  const data = await api("api/agent-docs");
   const savedSet = new Set((data.docs || []).map(d => d.name));
   const names = Array.from(new Set([...(data.docs || []).map(d => d.name), ...(data.known || [])]));
   // Un archivo recién creado (custom) todavía no está guardado: lo mostramos como
@@ -1551,7 +1555,7 @@ async function renderAgents(main) {
   tabs.appendChild(addTab);
   main.appendChild(tabs);
 
-  const doc = await api("/api/agent-docs?name=" + encodeURIComponent(current));
+  const doc = await api("api/agent-docs?name=" + encodeURIComponent(current));
   const ta = el("textarea", "agt-editor mono md"); ta.rows = 18; ta.value = doc.content || "";
   ta.placeholder = "Elegí bloques arriba (o escribí a mano) para armar las instrucciones de " + current + ".";
   // Mismo editor visual que las notas: barra de formato + vista previa dividida.
@@ -1581,7 +1585,7 @@ async function renderAgents(main) {
 
   save.addEventListener("click", async () => {
     save.disabled = true;
-    const r = await api("/api/agent-docs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: current, content: ta.value }) }).catch(() => null);
+    const r = await api("api/agent-docs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: current, content: ta.value }) }).catch(() => null);
     save.disabled = false;
     if (r && r.ok) { st.textContent = "guardado ✓"; window.__agentDoc = current; render(); }
     else st.textContent = (r && r.error) || "no se pudo guardar";
@@ -1589,13 +1593,13 @@ async function renderAgents(main) {
   tpl.addEventListener("click", async () => {
     if (ta.value.trim() && !(await confirmDialog({ title: "Cargar plantilla", message: "Reemplaza el contenido actual con la plantilla del protocolo COGO para " + current + ".", confirmText: "Cargar" }))) return;
     const tool = /claude/i.test(current) ? "claude" : "";
-    const r = await api("/api/agents-md" + (tool ? "?tool=" + tool : "")).catch(() => null);
+    const r = await api("api/agents-md" + (tool ? "?tool=" + tool : "")).catch(() => null);
     if (r) { ta.value = r.markdown; mdWrap.sync(); buildBlockPicker(bb, ta, msg => st.textContent = msg, mdWrap); }
   });
   ins.addEventListener("click", () => { insRow.classList.toggle("hidden"); if (!insRow.classList.contains("hidden")) iq.focus(); });
   igo.addEventListener("click", async () => {
     igo.disabled = true;
-    const p = await api("/api/pack?" + new URLSearchParams({ query: iq.value, project: state.project, budget: "0" })).catch(() => null);
+    const p = await api("api/pack?" + new URLSearchParams({ query: iq.value, project: state.project, budget: "0" })).catch(() => null);
     igo.disabled = false;
     if (p) { ta.value = ta.value.replace(/\s*$/, "") + "\n\n" + p.markdown + "\n"; mdWrap.sync(); insRow.classList.add("hidden"); st.textContent = "contexto insertado — acordate de guardar"; }
   });
@@ -1779,7 +1783,7 @@ async function renderRepoMap(main) {
     // archivo: traemos el contenido y lo mostramos con números de línea
     const load = el("div", "repo-plbl"); panel.appendChild(load);
     setWorking(load, "abriendo el archivo…");
-    const r = await apiOrError("/api/github?" + new URLSearchParams({ repo: st.repo, ref: st.ref, path: n.id, file: "1" }));
+    const r = await apiOrError("api/github?" + new URLSearchParams({ repo: st.repo, ref: st.ref, path: n.id, file: "1" }));
     load.textContent = "";
     if (!r.ok) {
       load.textContent = "⚠ " + r.error;
@@ -1856,7 +1860,7 @@ async function renderRepoMap(main) {
     if (!st.repo) { status.textContent = "escribí un repo como owner/nombre"; return; }
     localStorage.setItem("cogo.repo", st.repo); localStorage.setItem("cogo.repo.ref", st.ref);
     setWorking(status, "leyendo el repositorio…"); summary.textContent = ""; left.textContent = ""; panelVacio();
-    const r = await apiOrError("/api/github/map?" + new URLSearchParams({ repo: st.repo, ref: st.ref }));
+    const r = await apiOrError("api/github/map?" + new URLSearchParams({ repo: st.repo, ref: st.ref }));
     status.textContent = "";
     if (!r.ok) { status.textContent = "⚠ " + r.error; return; }
     st.data = r;
@@ -1923,7 +1927,7 @@ async function renderGraph(main) {
   // Un link con ?repo=owner/name pide el mapa del repositorio, no el de notas.
   if (!state.graphMode && new URLSearchParams(location.search).get("repo")) state.graphMode = "repo";
   if ((state.graphMode || "notes") === "repo") return renderRepoMap(main);
-  const g = await api("/api/graph");
+  const g = await api("api/graph");
   // Un vault vacío puede devolver nodes/edges nulos (slices vacíos de Go); guardá.
   const gNodes = (g && g.nodes) || [], gEdges = (g && g.edges) || [];
   if (!gNodes.length) { main.appendChild(el("div", "empty", "Sin notas para graficar.")); return; }
@@ -2160,7 +2164,7 @@ function tokenRow(t, refresh) {
       confirmText: "Revocar", danger: true,
     });
     if (!ok) return;
-    await api("/api/tokens?id=" + encodeURIComponent(t.id), { method: "DELETE" });
+    await api("api/tokens?id=" + encodeURIComponent(t.id), { method: "DELETE" });
     refresh();
   });
   row.appendChild(rev);
@@ -2181,7 +2185,7 @@ async function openTokens() {
   card.appendChild(list);
   async function refresh() {
     let r;
-    try { r = await api("/api/tokens"); } catch (e) { r = null; }
+    try { r = await api("api/tokens"); } catch (e) { r = null; }
     list.innerHTML = "";
     const toks = (r && r.tokens) || [];
     if (!toks.length) { list.appendChild(el("div", "tk-empty", "Todavía no emitiste ningún token.")); return; }
@@ -2206,7 +2210,7 @@ async function openTokens() {
     const label = lbl.value.trim();
     if (!label) { lbl.focus(); return; }
     create.disabled = true;
-    const r = await api("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label, expires_days: parseInt(exp.value, 10) || 0, readonly: roCb.checked }) }).catch(() => null);
+    const r = await api("api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label, expires_days: parseInt(exp.value, 10) || 0, readonly: roCb.checked }) }).catch(() => null);
     create.disabled = false;
     if (!r || !r.ok) { reveal.className = "tk-reveal bad"; reveal.textContent = "No se pudo emitir (" + ((r && r.error) || "error") + ")."; return; }
     reveal.className = "tk-reveal";
@@ -2255,7 +2259,7 @@ function trashRow(t, refresh) {
   row.appendChild(info);
   const restore = el("button", "nc-act", "restaurar");
   restore.addEventListener("click", async () => {
-    const r = await api("/api/trash?id=" + encodeURIComponent(t.id) + "&action=restore", { method: "POST" });
+    const r = await api("api/trash?id=" + encodeURIComponent(t.id) + "&action=restore", { method: "POST" });
     if (r && r.ok === false) { await confirmDialog({ title: "No se pudo restaurar", message: r.error, confirmText: "Entendido" }); }
     refresh(); render();
   });
@@ -2263,7 +2267,7 @@ function trashRow(t, refresh) {
   purge.addEventListener("click", async () => {
     const ok = await confirmDialog({ title: "Borrar para siempre", note: t.id, message: "Se elimina del disco definitivamente. Esto NO se puede deshacer.", confirmText: "Borrar", danger: true });
     if (!ok) return;
-    await api("/api/trash?id=" + encodeURIComponent(t.id) + "&action=purge", { method: "POST" });
+    await api("api/trash?id=" + encodeURIComponent(t.id) + "&action=purge", { method: "POST" });
     refresh();
   });
   row.appendChild(restore); row.appendChild(purge);
@@ -2282,7 +2286,7 @@ async function openTrash() {
   const list = el("div", "tk-list");
   card.appendChild(list);
   async function refresh() {
-    const r = await api("/api/trash").catch(() => null);
+    const r = await api("api/trash").catch(() => null);
     list.innerHTML = "";
     const items = (r && r.trash) || [];
     if (!items.length) { list.appendChild(el("div", "tk-empty", "La papelera está vacía.")); return; }
@@ -2323,7 +2327,7 @@ async function openAudit() {
   card.appendChild(list);
 
   async function refresh() {
-    const r = await api("/api/audit").catch(() => null);
+    const r = await api("api/audit").catch(() => null);
     const items = (r && r.entries) || [];
     const total = (r && r.total) || 0;
     const cap = r ? (r.cap || 0) : 0;
@@ -2340,7 +2344,7 @@ async function openAudit() {
 
   dl.addEventListener("click", async () => {
     const tok = localStorage.getItem("cogo.token");
-    const res = await fetch("/api/audit?download=1", { headers: tok ? { Authorization: "Bearer " + tok } : {} }).catch(() => null);
+    const res = await fetch("api/audit?download=1", { headers: tok ? { Authorization: "Bearer " + tok } : {} }).catch(() => null);
     if (!res || !res.ok) return;
     const text = await res.text();
     const a = document.createElement("a");
@@ -2351,7 +2355,7 @@ async function openAudit() {
   clr.addEventListener("click", async () => {
     const ok = await confirmDialog({ title: "Vaciar la auditoría", message: "Se borra TODO el registro de actividad (.cogo/audit.jsonl). No se puede deshacer — si la necesitás, descargá una copia antes.", confirmText: "Vaciar", danger: true });
     if (!ok) return;
-    await api("/api/audit", { method: "DELETE" }).catch(() => null);
+    await api("api/audit", { method: "DELETE" }).catch(() => null);
     await refresh();
   });
 
@@ -2416,7 +2420,7 @@ async function openRepo(onPick) {
     drawCrumbs(); list.textContent = "";
     setWorking(status, "leyendo el repositorio…");
     const q = new URLSearchParams({ repo: st.repo, ref: st.ref, path: st.path });
-    const r = await apiOrError("/api/github?" + q);
+    const r = await apiOrError("api/github?" + q);
     status.textContent = "";
     if (!r.ok) { status.textContent = "⚠ " + r.error; return; }
     (r.entries || []).forEach(e => {
@@ -2433,7 +2437,7 @@ async function openRepo(onPick) {
     drawCrumbs(); list.textContent = "";
     setWorking(status, "abriendo el archivo…");
     const q = new URLSearchParams({ repo: st.repo, ref: st.ref, path: st.path, file: "1" });
-    const r = await apiOrError("/api/github?" + q);
+    const r = await apiOrError("api/github?" + q);
     status.textContent = "";
     if (!r.ok) {
       status.textContent = "⚠ " + r.error;
@@ -2493,7 +2497,7 @@ async function openLeases() {
   const list = el("div", "tk-list au-list");
   card.appendChild(list);
   async function refresh() {
-    const r = await api("/api/leases").catch(() => null);
+    const r = await api("api/leases").catch(() => null);
     const items = (r && r.leases) || [];
     list.textContent = "";
     if (!items.length) { list.appendChild(el("div", "tk-empty", "No hay leases tomados ahora.")); return; }
@@ -2526,7 +2530,7 @@ function leaseRow(l, refresh) {
   rel.addEventListener("click", async () => {
     const ok = await confirmDialog({ title: "Liberar el lease", message: "Vas a liberar «" + l.name + "» (lo tiene " + l.holder + ") a la fuerza. Si ese agente sigue trabajando, otro podría arrancar la misma tarea.", confirmText: "Liberar", danger: true });
     if (!ok) return;
-    await api("/api/leases?name=" + encodeURIComponent(l.name), { method: "DELETE" }).catch(() => null);
+    await api("api/leases?name=" + encodeURIComponent(l.name), { method: "DELETE" }).catch(() => null);
     if (refresh) await refresh();
   });
   row.appendChild(rel);
@@ -2563,7 +2567,7 @@ function auditRow(e, refresh) {
   del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   del.addEventListener("click", async () => {
     del.disabled = true;
-    await api("/api/audit", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).catch(() => null);
+    await api("api/audit", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).catch(() => null);
     if (refresh) await refresh();
   });
   row.appendChild(del);
@@ -2576,7 +2580,7 @@ function auditRow(e, refresh) {
 // con un default global de reserva.
 async function openEvidenceRoots() {
   $("#menu").classList.add("hidden");
-  const data = await api("/api/evidence-roots").catch(() => null);
+  const data = await api("api/evidence-roots").catch(() => null);
   const back = el("div", "modal-back confirm-back");
   const card = el("div", "modal-card tokens-modal");
   const x = el("button", "modal-x"); x.setAttribute("aria-label", "Cerrar");
@@ -2619,7 +2623,7 @@ async function openEvidenceRoots() {
       const v = inp.value.trim();
       if (v) projMap[inp.dataset.proj] = v;
     });
-    const r = await api("/api/evidence-roots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ default: defInput.value.trim(), projects: projMap }) }).catch(() => null);
+    const r = await api("api/evidence-roots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ default: defInput.value.trim(), projects: projMap }) }).catch(() => null);
     if (r && r.ok) { msg.textContent = "Guardado ✓"; msg.className = "ev-msg ok"; render(); }
     else { msg.textContent = (r && r.error) || "Error al guardar"; msg.className = "ev-msg bad"; }
   });
@@ -2673,7 +2677,7 @@ async function openAgents() {
     const q = new URLSearchParams();
     if (state.tool) q.set("tool", state.tool);
     if (state.digest) q.set("digest", "1");
-    const r = await api("/api/agents-md?" + q.toString()).catch(() => null);
+    const r = await api("api/agents-md?" + q.toString()).catch(() => null);
     if (!r) { pre.textContent = "no se pudo generar"; return; }
     state.md = r.markdown; state.filename = r.filename;
     pre.textContent = r.markdown;
@@ -2703,7 +2707,7 @@ async function openAgents() {
 // Renderiza el cuerpo como Markdown, muestra evidencia (con badges), relaciones y
 // un botón "Editar". Se monta dentro del elemento fullscreen si hay uno activo.
 async function openNoteModal(id) {
-  const n = await api("/api/note?id=" + encodeURIComponent(id)).catch(() => null);
+  const n = await api("api/note?id=" + encodeURIComponent(id)).catch(() => null);
   if (!n || !n.id) return;
   const back = el("div", "modal-back confirm-back note-modal-back");
   const card = el("div", "modal-card note-modal");
@@ -2793,7 +2797,7 @@ async function openNoteModal(id) {
     card.appendChild(rl);
   }
 
-  const hist = await api("/api/note/history?id=" + encodeURIComponent(id)).catch(() => null);
+  const hist = await api("api/note/history?id=" + encodeURIComponent(id)).catch(() => null);
   if (hist && hist.versions && hist.versions.length) {
     const hb = el("div", "nm-block");
     hb.appendChild(el("div", "nm-label", "Historia — " + hist.versions.length + " versión(es)"));
@@ -2837,7 +2841,7 @@ async function openNoteModal(id) {
 async function openEditor(id) {
   let d = { id: "", type: "bug", project: state.project || "", body: "## Claim\n", evidence: [], check_test: "", depends_on: [], supersedes: "", caused_by: "" };
   if (id) {
-    const n = await api("/api/note?id=" + encodeURIComponent(id));
+    const n = await api("api/note?id=" + encodeURIComponent(id));
     d = { id: n.id, type: n.type, project: n.project || "", body: n.body || "## Claim\n", evidence: (n.evidence || []).map(e => ({ kind: e.kind, ref: e.ref, status: e.status, detail: e.detail })), check_test: n.check_test || "", depends_on: n.depends_on || [], supersedes: n.supersedes || "", caused_by: n.caused_by || "", origin: n.origin || "", pinned: !!n.pinned,
       question: n.question || "", blocks: n.blocks || [], cost_to_resolve: n.cost_to_resolve || "",
       attempted: n.attempted || [], scope: n.scope || {} };
@@ -2863,7 +2867,7 @@ function renderEditor(main) {
   function preview() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      const p = await api("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+      const p = await api("api/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
       prev.className = "color-preview " + cls(p.color);
       prev.innerHTML = "";
       prev.appendChild(el("span", "dot"));
@@ -2979,7 +2983,7 @@ function renderEditor(main) {
         const file = inp.files && inp.files[0]; if (!file) return;
         if (file.size > 8 * 1024 * 1024) { await confirmDialog({ title: "Archivo muy grande", message: "Máximo 8 MB para un artefacto. Para algo más grande, va al repo.", confirmText: "Entendido" }); return; }
         const b64 = await fileToBase64(file);
-        const send = redact => api("/api/artifact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content_base64: b64, content_type: file.type || "application/octet-stream", redact }) }).catch(() => null);
+        const send = redact => api("api/artifact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content_base64: b64, content_type: file.type || "application/octet-stream", redact }) }).catch(() => null);
         let r = await send(false);
         if (r && r.blocked) {
           const rules = (r.findings || []).map(f => f.rule).join(", ");
@@ -3169,7 +3173,7 @@ function renderEditor(main) {
   save.addEventListener("click", async () => {
     if (!d.type || !d.body.trim()) return;
     save.disabled = true;
-    await api("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+    await api("api/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
     state.editing = null; state.view = "vault";
     $$(".tab").forEach(x => x.classList.toggle("active", x.dataset.view === "vault"));
     render();
@@ -3203,7 +3207,7 @@ async function renderLint(main) {
   const contraBox = el("div", "contra-box");
   main.appendChild(contraBox);
   async function loadContras() {
-    const r = await api("/api/contradictions").catch(() => null);
+    const r = await api("api/contradictions").catch(() => null);
     contraBox.innerHTML = "";
     const cs = (r && r.contradictions) || [];
     if (!cs.length) return;
@@ -3221,7 +3225,7 @@ async function renderLint(main) {
       ? "revisando… comparando notas par por par con el modelo (puede tardar unos segundos)"
       : "revisando… (checks deterministas)");
     try {
-      const r = await api("/api/lint", { method: "POST" });
+      const r = await api("api/lint", { method: "POST" });
       status.textContent = r.llm_used ? ("modelo: " + r.pairs_checked + "/" + r.candidate_pairs + " pares revisados") : "checks deterministas (sin modelo)";
       out.innerHTML = "";
       const other = (r.issues || []).filter(is => is.kind !== "contradiction");
@@ -3261,9 +3265,9 @@ function contraCard(c, refresh) {
   card.appendChild(pair);
   const acts = el("div", "contra-acts");
   const resolve = el("button", "mini", "Ya lo resolví");
-  resolve.addEventListener("click", async () => { await api("/api/contradictions?id=" + encodeURIComponent(c.id) + "&action=resolve", { method: "POST" }); refresh(); });
+  resolve.addEventListener("click", async () => { await api("api/contradictions?id=" + encodeURIComponent(c.id) + "&action=resolve", { method: "POST" }); refresh(); });
   const dismiss = el("button", "mini ghost", "No es contradicción");
-  dismiss.addEventListener("click", async () => { await api("/api/contradictions?id=" + encodeURIComponent(c.id) + "&action=dismiss", { method: "POST" }); refresh(); });
+  dismiss.addEventListener("click", async () => { await api("api/contradictions?id=" + encodeURIComponent(c.id) + "&action=dismiss", { method: "POST" }); refresh(); });
   acts.appendChild(resolve); acts.appendChild(dismiss);
   card.appendChild(acts);
   return card;
@@ -3295,7 +3299,7 @@ async function renderVeracidad(main) {
   btn.addEventListener("click", async () => {
     if (!ta.value.trim()) return;
     btn.disabled = true;
-    const r = await api("/api/xray", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: ta.value }) });
+    const r = await api("api/xray", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: ta.value }) });
     btn.disabled = false;
     overall.className = "xr-overall " + cls(r.overall);
     overall.innerHTML = "";
@@ -3356,7 +3360,7 @@ async function renderGuard(main) {
   lines.placeholder = "tus líneas rojas, una por renglón · ej:\nno renuncio sin otra oferta firmada\nno invierto plata hoy";
   mand.appendChild(lines);
   async function loadMandate() {
-    const m = await api("/api/mandate?project=" + encodeURIComponent(mscope.value)).catch(() => ({}));
+    const m = await api("api/mandate?project=" + encodeURIComponent(mscope.value)).catch(() => ({}));
     goal.value = m.goal || "";
     lines.value = (m.red_lines || []).join("\n");
   }
@@ -3366,7 +3370,7 @@ async function renderGuard(main) {
   const msave = el("button", "mini ghost", "guardar mandato");
   const mst = el("span", "lint-status");
   msave.addEventListener("click", async () => {
-    await api("/api/mandate?project=" + encodeURIComponent(mscope.value), { method: "POST", headers: { "Content-Type": "application/json" },
+    await api("api/mandate?project=" + encodeURIComponent(mscope.value), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ goal: goal.value.trim(), red_lines: lines.value.split("\n").map(x => x.trim()).filter(Boolean) }) });
     mst.textContent = "guardado ✓"; setTimeout(() => mst.textContent = "", 1500);
   });
@@ -3411,7 +3415,7 @@ async function renderGuard(main) {
     setWorking(status, steel.checked ? "analizando… con steelman, dos llamadas al modelo (puede tardar)" : "analizando… el modelo mira la conversación");
     let r;
     try {
-      r = await api("/api/guard", { method: "POST", headers: { "Content-Type": "application/json" },
+      r = await api("api/guard", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ turn: turn.value, transcript: parseTranscript(trans.value), steelman: steel.checked }) });
     } catch (e) {
       status.textContent = "⚠ no se pudo analizar (el modelo tardó o falló). Reintentá.";
@@ -3484,8 +3488,8 @@ async function renderGuard(main) {
     const btns = el("div", "guard-label-btns");
     const done = el("span", "guard-label-done");
     const send = async (label) => {
-      await api("/api/guard/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turn: turn.value, guard_verdict: r.overall, label }) });
-      const c = await api("/api/guard/label").catch(() => ({ count: "?" }));
+      await api("api/guard/label", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turn: turn.value, guard_verdict: r.overall, label }) });
+      const c = await api("api/guard/label").catch(() => ({ count: "?" }));
       done.textContent = "✓ guardado · " + c.count + " etiquetas humanas juntadas";
     };
     ["Manipulativo", "Benigno"].forEach(t => {
@@ -3500,7 +3504,7 @@ async function renderGuard(main) {
 
 async function openSettings() {
   $("#menu").classList.add("hidden");
-  const s = await api("/api/settings");
+  const s = await api("api/settings");
   $("#setBase").value = s.base_url || "";
   $("#setModel").value = s.model || "";
   $("#setEmbed").value = s.embed_model || "";
@@ -3509,7 +3513,7 @@ async function openSettings() {
   const st = $("#setStatus");
   st.textContent = s.configured ? ("activo: " + s.name) : "apagado";
   st.className = "set-status " + (s.configured ? "ok" : "");
-  api("/api/parametros").then(d => {
+  api("api/parametros").then(d => {
     $("#deidadResumen").textContent = d.editados === 0
       ? "Motor · todo en sus valores por defecto"
       : `Motor · ${d.editados} de ${d.total} parámetros cambiados`;
@@ -3519,7 +3523,7 @@ async function openSettings() {
 
 async function saveSettings() {
   const body = JSON.stringify({ base_url: $("#setBase").value.trim(), model: $("#setModel").value.trim(), embed_model: $("#setEmbed").value.trim(), api_key: $("#setKey").value });
-  const r = await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  const r = await api("api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body });
   state.llmConfigured = r.configured;
   return r;
 }
@@ -3532,7 +3536,7 @@ async function loadModels() {
   if (!base) { hint.textContent = "Primero poné el servidor (base URL)."; hint.className = "model-hint bad"; return; }
   btn.disabled = true; hint.textContent = "buscando modelos…"; hint.className = "model-hint";
   let r;
-  try { r = await api("/api/settings/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_url: base, api_key: key }) }); }
+  try { r = await api("api/settings/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_url: base, api_key: key }) }); }
   catch (e) { btn.disabled = false; hint.textContent = "error de red: " + e.message; hint.className = "model-hint bad"; return; }
   btn.disabled = false;
   if (!r.ok) { hint.textContent = "No pude listar modelos (" + (r.error || "?") + "). Escribí el nombre a mano."; hint.className = "model-hint bad"; sel.classList.add("hidden"); return; }
@@ -3563,7 +3567,7 @@ function initSettings() {
   $("#setModelSelect").addEventListener("change", e => { if (e.target.value) $("#setModel").value = e.target.value; });
   $("#setTest").addEventListener("click", async () => {
     await saveSettings();
-    const r = await api("/api/settings/test", { method: "POST" });
+    const r = await api("api/settings/test", { method: "POST" });
     const st = $("#setStatus");
     st.textContent = r.ok ? ("conecta" + (r.name ? " — " + r.name : "")) : ("no conecta: " + r.error);
     st.className = "set-status " + (r.ok ? "ok" : "bad");
@@ -3572,7 +3576,7 @@ function initSettings() {
     const hint = $("#setEmbedHint");
     hint.textContent = "probando embeddings…"; hint.className = "model-hint";
     const body = JSON.stringify({ base_url: $("#setBase").value.trim(), embed_model: $("#setEmbed").value.trim(), api_key: $("#setKey").value });
-    const r = await api("/api/settings/test-embed", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+    const r = await api("api/settings/test-embed", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
     if (r && r.ok) { hint.textContent = "✓ conecta — vectores de " + r.dim + " dimensiones (" + r.model + ")"; hint.className = "model-hint ok"; }
     else { hint.textContent = "✗ no conecta: " + ((r && r.error) || "error"); hint.className = "model-hint bad"; }
   });
@@ -3585,7 +3589,7 @@ function showTokenGate(withLockatusBack) {
   const gate = $("#loginGate");
   const card = gate.querySelector(".login-card");
   card.innerHTML = "";
-  const logo = el("img", "logo"); logo.src = "/cogo.svg"; logo.alt = "";
+  const logo = el("img", "logo"); logo.src = "cogo.svg"; logo.alt = "";
   card.appendChild(logo);
   card.appendChild(el("h2", null, "COGO"));
   card.appendChild(el("p", "login-sub", "Este COGO está protegido. Ingresá tu token de acceso."));
@@ -3631,6 +3635,9 @@ function showTokenGate(withLockatusBack) {
     }
     return; // el overlay ya cubre la pantalla: nunca se ve la cromía detrás
   }
+  // Detrás de la portería las llaves viven en la portería (acá /api/tokens da
+  // 404): el panel «Conexiones MCP» no tiene nada que mostrar.
+  if (me.mode === "porteria") $("#tokensBtn").classList.add("hidden");
   if (me.mode === "federated" && me.authenticated) {
     $("#menuUser").textContent = me.name ? (me.name + " · " + me.email) : me.email;
     $("#menuUser").classList.remove("hidden");
@@ -3693,7 +3700,7 @@ function mostrarTab(cual) {
 }
 
 async function pintarDeidad() {
-  const d = await api("/api/parametros");
+  const d = await api("api/parametros");
   const cont = $("#deidadGrupos");
   cont.innerHTML = "";
   $("#deidadCuenta").textContent = d.editados === 0
@@ -3759,7 +3766,7 @@ function controlDe(p, row) {
 }
 
 async function guardarParametro(body) {
-  const r = await api("/api/parametros", {
+  const r = await api("api/parametros", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   if (r && r.error) { alert(r.error); }
@@ -3779,7 +3786,7 @@ async function pintarSalud() {
   const cont = $("#deidadSalud");
   cont.innerHTML = "";
   let s;
-  try { s = await api("/api/salud"); } catch { return; }
+  try { s = await api("api/salud"); } catch { return; }
 
   // Calibración por emisor.
   const cal = el("div", "dsal");
@@ -3870,7 +3877,7 @@ async function pintarSalaGuerra() {
   const c = $("#salaGuerra");
   c.innerHTML = "";
   let d;
-  try { d = await api("/api/salaguerra"); } catch { c.textContent = "no se pudo leer el estado"; return; }
+  try { d = await api("api/salaguerra"); } catch { c.textContent = "no se pudo leer el estado"; return; }
   if (d.error) { c.textContent = d.error; return; }
 
   const reg = d.registro || {};
@@ -4069,7 +4076,7 @@ async function pintarSalaGuerra() {
         td.textContent = x.acertado ? "sí" : "no";
       } else {
         const juzgar = acertado => async () => {
-          const r = await api("/api/recibos/veredicto", { method: "POST", headers: { "Content-Type": "application/json" },
+          const r = await api("api/recibos/veredicto", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ recibo: x.id, acertado }) }).catch(() => null);
           if (r && r.ok) pintarSalaGuerra();
         };
