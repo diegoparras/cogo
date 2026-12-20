@@ -174,3 +174,23 @@ func TestIPDelClienteDetrasDelProxy(t *testing.T) {
 		t.Errorf("las IPs sueltas valen como /32 o /128 y la basura se ignora: %d", n)
 	}
 }
+
+// Una llave de sólo lectura no escribe con un cuerpo que se lee distinto en la portería y en el servidor.
+func TestSoloLecturaNoSeSalteaConCuerpoArmado(t *testing.T) {
+	llamada := func(tool string) string {
+		return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":{}}}`
+	}
+	for nombre, c := range map[string]string{
+		"clave repetida": `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"capture","Name":"recall"}}`,
+		"Method":         `{"jsonrpc":"2.0","id":1,"method":"tools/call","Method":"ping","params":{"name":"capture"}}`,
+		"con cola":       llamada("capture") + " x",
+		"lote":           "[" + llamada("recall") + "]",
+	} {
+		if mcpPermitidoSoloLectura([]byte(c)) {
+			t.Errorf("%s: no tendría que pasar", nombre)
+		}
+	}
+	if !mcpPermitidoSoloLectura([]byte(llamada("recall"))) || mcpPermitidoSoloLectura([]byte(llamada("capture"))) {
+		t.Error("lo normal tiene que seguir igual")
+	}
+}

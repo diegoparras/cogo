@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -32,15 +33,20 @@ type opcionesPorteria struct {
 // Las oficinas no autentican nada: se fían del secreto que sólo ella conoce.
 type porteria struct {
 	opcionesPorteria
-	porLlave *ipLimiter
-	porIP    *ipLimiter
+	porLlave  *ipLimiter
+	porIP     *ipLimiter
+	conocidas map[string]bool // las herramientas que existen: sólo esas nombres van a la auditoría
 }
 
 // topeCuerpoMCP es lo más grande que la portería acepta leer de un pedido MCP para ver qué herramienta llama.
 const topeCuerpoMCP = 2 << 20
 
 func nuevaPorteria(o opcionesPorteria) *porteria {
-	return &porteria{opcionesPorteria: o, porLlave: newIPLimiter(10, 40), porIP: newIPLimiter(20, 60)}
+	conocidas := map[string]bool{}
+	for _, n := range herramientasMCP() {
+		conocidas[n] = true
+	}
+	return &porteria{opcionesPorteria: o, porLlave: newIPLimiter(10, 40), porIP: newIPLimiter(20, 60), conocidas: conocidas}
 }
 
 // quien es la identidad con la que la portería presenta al que llama dentro de la oficina.
@@ -236,9 +242,18 @@ func (p *porteria) deUnaLlave(w http.ResponseWriter, r *http.Request, l edificio
 		if cuerpo, ok = leerCuerpoMCP(w, r); !ok {
 			return
 		}
-		if tool := mcpToolName(cuerpo); tool != "" && !l.Permite(tool) {
+		// Se lee como lo lee la oficina; lo que no se entiende igual no pasa (falla cerrado).
+		metodo, tool, err := mcpMensaje(cuerpo)
+		if err != nil {
+			http.Error(w, "pedido MCP no válido", http.StatusBadRequest)
+			return
+		}
+		if metodo == "tools/call" && !l.Permite(tool) {
+			if !p.conocidas[tool] {
+				tool = "desconocida" // lo que escribe el cliente no va a la auditoría
+			}
 			p.Edificio.Registrar("token:"+l.Nombre, "llave.herramienta-rechazada", l.Oficina, tool)
-			http.Error(w, "esta llave no puede usar la herramienta "+tool, http.StatusForbidden)
+			http.Error(w, "esta llave no puede usar esa herramienta", http.StatusForbidden)
 			return
 		}
 	}
@@ -265,7 +280,9 @@ func (p *porteria) pasar(w http.ResponseWriter, r *http.Request, o edificio.Ofic
 		case r.Context().Err() != nil:
 			// el que llamó se fue: no hay a quién contestarle
 		default:
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			// El detalle (rutas, errores de exec) va al log, no al cliente.
+			log.Printf("edificio: no se pudo prender la oficina %s: %v", o.ID, err)
+			http.Error(w, "La oficina no pudo prender. Probá de nuevo en un rato.", http.StatusServiceUnavailable)
 		}
 		return
 	}
@@ -281,8 +298,9 @@ func (p *porteria) pasar(w http.ResponseWriter, r *http.Request, o edificio.Ofic
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL = &url.URL{Scheme: "http", Host: direccion, Path: resto, RawQuery: pr.In.URL.RawQuery}
+			pr.Out.URL = &url.URL{Scheme: "http", Host: direccion, Path: resto, RawQuery: pr.Out.URL.RawQuery}
 			pr.Out.Host = direccion
+			pr.Out.Trailer = nil // un trailer X-Cogo-* llegaría a la oficina como si fuera de la portería
 			h := pr.Out.Header
 			h.Del("Authorization")
 			h.Del("Cookie")
@@ -291,6 +309,10 @@ func (p *porteria) pasar(w http.ResponseWriter, r *http.Request, o edificio.Ofic
 			h.Set(auth.HdrSoloLectura, boolTexto(q.soloLectura))
 			h.Set(auth.HdrTitular, boolTexto(q.titular))
 			h.Set(auth.HdrBase, base)
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			resp.Header.Del("Set-Cookie") // una oficina no puede pisar la cookie del edificio
+			return nil
 		},
 		FlushInterval: -1, // el streaming de MCP no puede quedar retenido
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

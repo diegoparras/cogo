@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/diegoparras/cogo/internal/auth"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
 // Lo que un token de SOLO LECTURA puede hacer se declara como lista de lo
@@ -68,24 +70,94 @@ func forbidReadOnly(w http.ResponseWriter) {
 
 // mcpPermitidoSoloLectura decide sobre el cuerpo de una llamada JSON-RPC. Lo
 // que no sea un tools/call (initialize, tools/list, ping, notificaciones) pasa;
-// un tools/call pasa solo si el tool está en la lista de lectura.
+// un tools/call pasa solo si el tool está en la lista de lectura. Falla cerrado:
+// un cuerpo que no se entiende igual que lo entiende el servidor no pasa nunca.
 func mcpPermitidoSoloLectura(body []byte) bool {
-	if esBatch(body) {
-		return false // la auditoría ya lo rechazó antes; acá es cinturón
+	metodo, tool, err := mcpMensaje(body)
+	if err != nil {
+		return false
 	}
-	var msg struct {
-		Method string `json:"method"`
-		Params struct {
-			Name string `json:"name"`
-		} `json:"params"`
-	}
-	if json.Unmarshal(body, &msg) != nil {
-		return false // lo que no se entiende no se deja pasar
-	}
-	if msg.Method != "tools/call" {
+	if metodo != "tools/call" {
 		return true
 	}
-	return toolsDeLectura[msg.Params.Name]
+	return toolsDeLectura[tool]
+}
+
+// mcpMensaje lee un pedido MCP como lo lee el servidor (el decodificador de
+// JSON-RPC del go-sdk, que distingue mayúsculas y lee sólo el primer valor) y
+// además rechaza todo lo ambiguo: lotes, claves repetidas (sin distinguir
+// mayúsculas) en el mensaje o en params, y cualquier cosa después del primer
+// valor. Si dos lectores pudieran leer cosas distintas, no se lee: es un error.
+// Devuelve el método y, si es un tools/call, el nombre de la herramienta.
+func mcpMensaje(body []byte) (metodo, tool string, err error) {
+	if esBatch(body) {
+		return "", "", errors.New("los lotes JSON-RPC no están soportados")
+	}
+	msg, err := jsonrpc.DecodeMessage(body)
+	if err != nil {
+		return "", "", err
+	}
+	campos, err := camposSinRepetir(body, true)
+	if err != nil {
+		return "", "", err
+	}
+	if _, esLlamada := msg.(*jsonrpc.Request); !esLlamada {
+		return "", "", nil // una respuesta del cliente: no ejecuta ninguna herramienta
+	}
+	if err := json.Unmarshal(campos["method"], &metodo); err != nil {
+		return "", "", errors.New("method no es un texto")
+	}
+	if raw, ok := campos["params"]; ok && metodo == "tools/call" {
+		params, err := camposSinRepetir(raw, false)
+		if err != nil {
+			return "", "", err
+		}
+		if err := json.Unmarshal(params["name"], &tool); err != nil || tool == "" {
+			return "", "", errors.New("falta el nombre de la herramienta")
+		}
+	} else if metodo == "tools/call" {
+		return "", "", errors.New("falta el nombre de la herramienta")
+	}
+	return metodo, tool, nil
+}
+
+// camposSinRepetir lee un objeto JSON y devuelve el valor crudo de cada clave
+// (exacta). Falla si dos claves se repiten sin distinguir mayúsculas. Con
+// final=true falla también si hay algo después del objeto.
+func camposSinRepetir(raw []byte, final bool) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, errors.New("se esperaba un objeto JSON")
+	}
+	out := map[string]json.RawMessage{}
+	vistas := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		clave, _ := t.(string)
+		minus := strings.ToLower(clave)
+		if vistas[minus] {
+			return nil, errors.New("clave repetida: " + clave)
+		}
+		vistas[minus] = true
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		out[clave] = v
+	}
+	if _, err := dec.Token(); err != nil { // la llave de cierre
+		return nil, err
+	}
+	if final {
+		var resto json.RawMessage
+		if err := dec.Decode(&resto); err != io.EOF {
+			return nil, errors.New("hay algo después del mensaje")
+		}
+	}
+	return out, nil
 }
 
 // esBatch detecta un array JSON-RPC. La versión 2025-06-18 de MCP los eliminó

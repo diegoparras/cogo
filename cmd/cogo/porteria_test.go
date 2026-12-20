@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,17 +23,18 @@ const (
 
 // recibido es lo que una oficina falsa vio del pedido que le pasó la portería.
 type recibido struct {
-	Oficina     string `json:"oficina"`
-	Quien       string `json:"quien"`
-	Titular     string `json:"titular"`
-	SoloLectura string `json:"solo_lectura"`
-	Base        string `json:"base"`
-	Path        string `json:"path"`
-	Query       string `json:"query"`
-	Auth        string `json:"auth"`
-	Cookie      string `json:"cookie"`
-	Cuerpo      string `json:"cuerpo"`
-	SecretoOK   bool   `json:"secreto_ok"`
+	Oficina      string `json:"oficina"`
+	Quien        string `json:"quien"`
+	Titular      string `json:"titular"`
+	SoloLectura  string `json:"solo_lectura"`
+	Base         string `json:"base"`
+	Path         string `json:"path"`
+	Query        string `json:"query"`
+	Auth         string `json:"auth"`
+	Cookie       string `json:"cookie"`
+	Cuerpo       string `json:"cuerpo"`
+	SecretoOK    bool   `json:"secreto_ok"`
+	TrailerQuien string `json:"trailer_quien"`
 }
 
 // procFalso es una oficina de mentira: un servidor de prueba que cuenta lo que recibió.
@@ -51,6 +53,7 @@ func (p *procFalso) Apagar(time.Duration) error {
 }
 
 type arrancadorFalso struct {
+	falla  error
 	mu     sync.Mutex
 	corrio map[string]int
 	procs  []*procFalso
@@ -59,6 +62,9 @@ type arrancadorFalso struct {
 func (a *arrancadorFalso) Arrancar(o edificio.Oficina, secreto string) (edificio.Proceso, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.falla != nil {
+		return nil, a.falla
+	}
 	if a.corrio == nil {
 		a.corrio = map[string]int{}
 	}
@@ -73,8 +79,10 @@ func (a *arrancadorFalso) Arrancar(o edificio.Oficina, secreto string) (edificio
 				break
 			}
 		}
+		w.Header().Add("Set-Cookie", "cogo_session=pisada; Path=/")
 		_ = json.NewEncoder(w).Encode(recibido{
-			Oficina: o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
+			TrailerQuien: r.Trailer.Get("X-Cogo-Quien"),
+			Oficina:      o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
 			SoloLectura: r.Header.Get("X-Cogo-Solo-Lectura"), Base: r.Header.Get("X-Cogo-Base"),
 			Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization"), Cookie: r.Header.Get("Cookie"),
 			Cuerpo: b.String(), SecretoOK: r.Header.Get("X-Cogo-Secreto") == secreto,
@@ -457,5 +465,81 @@ func TestSinAdminsNoArranca(t *testing.T) {
 	err := cmdEdificio([]string{"--dir", t.TempDir(), "--http", "127.0.0.1:0"})
 	if err == nil || !strings.Contains(err.Error(), "COGO_ADMINS") {
 		t.Fatalf("sin COGO_ADMINS tiene que dar error y explicarlo, dio %v", err)
+	}
+}
+
+// La portería tiene que decidir el alcance leyendo el cuerpo igual que la oficina, o no leerlo: lo que
+// podría leerse de dos maneras se rechaza antes de llegar.
+func TestAlcanceNoSeSalteaConCuerpoArmado(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "lector", "", false, []string{"recall"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := []string{"Authorization", "Bearer " + secreto}
+	cuerpos := map[string]string{
+		"clave repetida con otra mayúscula": `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"capture","Name":"recall"}}`,
+		"Method repetido":                   `{"jsonrpc":"2.0","id":1,"method":"tools/call","Method":"ping","params":{"name":"capture"}}`,
+		"algo después del mensaje":          llamada("capture") + " x",
+		"otro mensaje después":              llamada("capture") + llamada("recall"),
+		"lote":                              "[" + llamada("capture") + "]",
+		"basura":                            `no es json`,
+		"sin nombre":                        `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}`,
+	}
+	for nombre, c := range cuerpos {
+		if got := e.pedido("POST", "/mcp", c, h...).Code; got != http.StatusBadRequest && got != http.StatusForbidden {
+			t.Errorf("%s: esperaba 400 o 403, dio %d", nombre, got)
+		}
+	}
+	if e.arr.veces(casa) != 0 {
+		t.Error("ningún cuerpo ambiguo tendría que llegar a la oficina")
+	}
+	if c := e.pedido("POST", "/mcp", llamada("recall")+"\n", h...).Code; c != http.StatusOK {
+		t.Errorf("un salto de línea final es válido: %d", c)
+	}
+}
+
+func TestAuditoriaNoGuardaNombresAjenos(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	secreto, _, _ := e.ed.CrearLlave("ana@x.com", casa, "lector", "", false, []string{"recall"})
+	largo := strings.Repeat("A", 5000)
+	if c := e.pedido("POST", "/mcp", llamada(largo), "Authorization", "Bearer "+secreto).Code; c != http.StatusForbidden {
+		t.Fatalf("esperaba 403, dio %d", c)
+	}
+	audit, _ := os.ReadFile(filepath.Join(e.dir, "auditoria.jsonl"))
+	if strings.Contains(string(audit), "AAAA") || !strings.Contains(string(audit), `"a":"desconocida"`) {
+		t.Errorf("el nombre que manda el cliente no puede ir a la auditoría:\n%.300s", audit)
+	}
+}
+
+func TestTrailerYSetCookieNoPasan(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	ana := e.agregar(t, "ana@x.com")
+	req := httptest.NewRequest("POST", "/o/"+ana+"/api/x", strings.NewReader("hola"))
+	req.Header.Set("X-Prueba-Persona", "ana@x.com")
+	req.ContentLength = -1
+	req.Trailer = http.Header{"X-Cogo-Quien": {"root"}}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	r := vio(t, rec)
+	if r.TrailerQuien != "" || r.Quien != "user:ana@x.com" {
+		t.Errorf("un trailer X-Cogo-* no puede llegar a la oficina: %+v", r)
+	}
+	if c := rec.Header().Get("Set-Cookie"); c != "" {
+		t.Errorf("la oficina no puede poner cookies: %q", c)
+	}
+}
+
+func TestErrorDeArranqueNoSeFiltra(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	ana := e.agregar(t, "ana@x.com")
+	e.arr.falla = errors.New("fork/exec /usr/local/bin/cogo: secreto-interno")
+	rec := e.pedido("GET", "/o/"+ana+"/api/x", "", "X-Prueba-Persona", "ana@x.com")
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "fork/exec") || strings.Contains(rec.Body.String(), "/usr") {
+		t.Errorf("tiene que ser un 503 genérico: %d %q", rec.Code, rec.Body.String())
 	}
 }
