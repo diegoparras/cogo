@@ -554,7 +554,8 @@ Respaldá `/edificio` igual que `/vault`.
 | `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina del vault de hoy como siempre (por `/mcp` y por `/api/`, también `cogo run`). En `/edificio/api` da de alta y saca personas (eso arma o cierra su oficina personal y habilita su entrada), ve las oficinas, los vínculos y la auditoría, y maneja «Siempre prendida» y «Volver a intentar»; no crea oficinas compartidas ni llaves y no entra a ninguna oficina. Cuidala: filtrada, alcanza para meter a alguien en el edificio. |
 
 Las oficinas se apagan solas tras 15 minutos sin pedidos. El proceso de una oficina nueva no recibe las claves del
-contenedor: sólo `PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR` y su carpeta. Así una oficina no gasta el modelo,
+contenedor: sólo `PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR`, su carpeta y
+`COGO_TRUSTED_PROXIES=127.0.0.1/32`, que pone la portería a todas (la del contenedor no pasa). Así una oficina no gasta el modelo,
 Jev ni GitHub de otra; el modelo de cada una se configura en su panel. La excepción es la oficina del vault de hoy,
 que hereda todo el entorno menos el del login y el del edificio (`COGO_MCP_TOKEN`, `AUTH_MODE`, `LOCKATUS_*`,
 `SECRET_KEY`, `COOKIE_SECURE`, `COGO_TRUSTED_PROXIES`, `COGO_ALLOW_INSECURE`, `COGO_ADMINS`, `COGO_EDIFICIO_*`):

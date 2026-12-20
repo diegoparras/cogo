@@ -96,7 +96,7 @@ protege cada pieza.
   falla que deje correr código dentro de una oficina puede leer todo lo que ese usuario lee, incluidas las demás
   oficinas.
 - **Cada oficina recibe sólo lo permitido del entorno** (`PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR`, su
-  carpeta y su secreto): no ve las claves del modelo, de Jev ni de GitHub de las demás. La del vault de hoy hereda todo
+  carpeta, su secreto y `COGO_TRUSTED_PROXIES=127.0.0.1/32`, que pone la portería): no ve las claves del modelo, de Jev ni de GitHub de las demás. La del vault de hoy hereda todo
   menos el login y el edificio.
 - **Todas las oficinas comparten origen** (mismo dominio y puerto, distinto `/o/<id>/`). Por eso el visor que sirve
   cada oficina es de confianza: lo escribe COGO, no las personas, y todo texto que viene de una persona o de un agente
@@ -112,7 +112,7 @@ protege cada pieza.
   permiten `unsafe-inline`: el visor arma estilos por JavaScript.)
 - **La IP del cliente llega a cada oficina.** La portería le pasa a la oficina la IP del cliente en `X-Forwarded-For`
   (la misma que usa para sus propios límites, y nunca la que mande el cliente) y la oficina sólo le cree a la
-  portería (`COGO_TRUSTED_PROXIES=127.0.0.1/32`): su auditoría y su límite de pedidos ven al cliente de verdad, no a
+  portería (`COGO_TRUSTED_PROXIES=127.0.0.1/32`): su auditoría ve al cliente de verdad, no a
   `127.0.0.1`.
 - **El edificio y el vault no se pisan.** `cogo edificio` no arranca si `--dir` y `COGO_VAULT` son la misma carpeta o una
   cae adentro de la otra (con los enlaces resueltos): si no, el vault leería las notas de todas las oficinas como
