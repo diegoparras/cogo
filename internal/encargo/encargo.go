@@ -1,0 +1,587 @@
+// Package encargo guarda los encargos: un pedido que un agente o una persona le
+// hace a otro dentro de una oficina, con un solo dueño, estados, un hilo y una
+// entrega.
+//
+// # POR QUÉ
+//
+// Cuando varios agentes trabajan juntos hace falta una cola con reglas, no
+// notas sueltas: quién lo pidió, quién lo tiene, qué falta, qué entregó. Un
+// encargo no es una nota, así que no va al journal.
+//
+// # CÓMO
+//
+// Va en `.cogo/encargos.jsonl`, un archivo que sólo se agrega, como
+// `internal/decision`. El estado no se guarda: se pliega de los eventos en cada
+// lectura. Todas las operaciones toman el cerrojo del Libro, recalculan el
+// estado adentro y recién ahí deciden y escriben; así dos agentes que toman a
+// la vez nunca quedan los dos de dueños (cada oficina es un solo proceso).
+//
+// El paquete es puro: no conoce el MCP, la web ni los tokens. Los topes y el
+// OK de secretarias (reglas de la reina) los pone la tarea siguiente por
+// ConReglas.
+package encargo
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// Mensaje es una línea del hilo.
+type Mensaje struct {
+	Autor  string    `json:"autor"`
+	Texto  string    `json:"texto"`
+	Cuando time.Time `json:"cuando"`
+}
+
+// Entrega es el resultado: texto y enlaces (un commit, un PR, una nota).
+type Entrega struct {
+	Resultado string   `json:"resultado"`
+	Enlaces   []string `json:"enlaces,omitempty"`
+}
+
+// Evento es una línea de la historia de un encargo, tal cual quedó escrita.
+type Evento struct {
+	Tipo   string    `json:"tipo"`
+	Quien  string    `json:"quien,omitempty"`
+	Texto  string    `json:"texto,omitempty"`
+	Cuando time.Time `json:"cuando"`
+}
+
+// Encargo es el estado plegado de un encargo.
+type Encargo struct {
+	ID       int
+	Titulo   string
+	Pedido   string
+	Proyecto string
+	De       string
+	Para     string
+	Dueno    string
+	Padre    int
+	Vueltas  int
+	Estado   string
+	Hilo     []Mensaje
+	Entrega  *Entrega
+	Creado   time.Time
+	Novedad  time.Time
+	Historia []Evento
+
+	// DuenoDesde es desde cuándo lo tiene el dueño actual.
+	DuenoDesde time.Time
+}
+
+// NuevoEncargo es lo que se necesita para crear uno.
+type NuevoEncargo struct {
+	Titulo, Pedido, Proyecto, Para string
+	Padre                          int
+	NecesitaOK                     bool
+}
+
+// Filtro de Listar. Que: para_mi, mios, abiertos o todos (vacío es todos).
+type Filtro struct {
+	Para   Actor
+	Que    string
+	Estado string
+	Agente string
+	Texto  string
+}
+
+// evento es una línea del archivo.
+type evento struct {
+	Tipo     string    `json:"tipo"`
+	ID       int       `json:"id"`
+	Quien    string    `json:"quien,omitempty"`
+	Texto    string    `json:"texto,omitempty"`
+	Cuando   time.Time `json:"cuando"`
+	Titulo   string    `json:"titulo,omitempty"`
+	Pedido   string    `json:"pedido,omitempty"`
+	Proyecto string    `json:"proyecto,omitempty"`
+	Para     string    `json:"para,omitempty"`
+	Padre    int       `json:"padre,omitempty"`
+	EsperaOK bool      `json:"espera_ok,omitempty"`
+	Entrega  *Entrega  `json:"entrega,omitempty"`
+}
+
+// Libro es el archivo de encargos de una oficina.
+type Libro struct {
+	ruta   string
+	reloj  func() time.Time
+	reglas Reglas
+	mu     sync.Mutex
+}
+
+// Abrir deja el libro listo sobre `<dir>/.cogo/encargos.jsonl`. `ahora` es el
+// reloj (nil usa la hora real).
+func Abrir(dir string, ahora func() time.Time) *Libro {
+	if ahora == nil {
+		ahora = func() time.Time { return time.Now().UTC() }
+	}
+	return &Libro{
+		ruta:   filepath.Join(dir, ".cogo", "encargos.jsonl"),
+		reloj:  ahora,
+		reglas: ReglasPorDefecto(),
+	}
+}
+
+// ConReglas cambia las reglas del libro y lo devuelve.
+func (l *Libro) ConReglas(r Reglas) *Libro {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reglas = r
+	return l
+}
+
+func (l *Libro) ahora() time.Time { return l.reloj() }
+
+// ---------------------------------------------------------------- lectura
+
+// Ver devuelve un encargo.
+func (l *Libro) Ver(id int) (Encargo, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	todos := l.plegar()
+	e, ok := todos[id]
+	if !ok {
+		return Encargo{}, ErrNoExiste
+	}
+	return *e, nil
+}
+
+// Listar devuelve los encargos que cumplen el filtro, por número.
+func (l *Libro) Listar(f Filtro) []Encargo {
+	l.mu.Lock()
+	todos := l.plegar()
+	l.mu.Unlock()
+	ids := make([]int, 0, len(todos))
+	for id := range todos {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	texto := strings.ToLower(strings.TrimSpace(f.Texto))
+	out := []Encargo{}
+	for _, id := range ids {
+		e := todos[id]
+		switch f.Que {
+		case "para_mi":
+			if e.Estado != Pedido || e.De == f.Para.ID || !llegaA(e.Para, f.Para) {
+				continue
+			}
+		case "mios":
+			if e.Dueno != f.Para.ID && e.De != f.Para.ID {
+				continue
+			}
+		case "abiertos":
+			if esFinal(e.Estado) {
+				continue
+			}
+		}
+		if f.Estado != "" && e.Estado != f.Estado {
+			continue
+		}
+		if f.Agente != "" && e.De != f.Agente && e.Para != f.Agente && e.Dueno != f.Agente {
+			continue
+		}
+		if texto != "" && !strings.Contains(strings.ToLower(e.Titulo+"\n"+e.Pedido), texto) {
+			continue
+		}
+		out = append(out, *e)
+	}
+	return out
+}
+
+// ------------------------------------------------------------- operaciones
+
+// Crear abre un encargo. Queda pedido, o esperando OK si `NecesitaOK`.
+func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
+	titulo := strings.TrimSpace(n.Titulo)
+	pedido := strings.TrimSpace(n.Pedido)
+	switch {
+	case titulo == "":
+		return Encargo{}, ErrInvalido{"el título no puede estar vacío"}
+	case utf8.RuneCountInString(titulo) > MaxTitulo:
+		return Encargo{}, ErrInvalido{"el título pasa de 120 caracteres"}
+	case pedido == "":
+		return Encargo{}, ErrInvalido{"el pedido no puede estar vacío"}
+	case utf8.RuneCountInString(pedido) > MaxPedido:
+		return Encargo{}, ErrInvalido{"el pedido pasa de 20.000 caracteres"}
+	case !paraValido(n.Para):
+		return Encargo{}, ErrInvalido{"el destinatario debe ser token:<nombre>, rol:experto, rol:secretaria o cualquiera"}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	todos := l.plegar()
+	if n.Padre != 0 {
+		if _, ok := todos[n.Padre]; !ok {
+			return Encargo{}, ErrInvalido{"el encargo padre no existe"}
+		}
+	}
+	id := 1
+	for k := range todos {
+		if k >= id {
+			id = k + 1
+		}
+	}
+	ev := evento{Tipo: evCreado, ID: id, Quien: quien.ID, Titulo: titulo, Pedido: pedido,
+		Proyecto: strings.TrimSpace(n.Proyecto), Para: n.Para, Padre: n.Padre, EsperaOK: n.NecesitaOK, Cuando: l.ahora()}
+	if err := l.escribir(ev); err != nil {
+		return Encargo{}, err
+	}
+	return *l.plegar()[id], nil
+}
+
+// Tomar: un agente al que le llega el encargo lo toma y queda de dueño.
+func (l *Libro) Tomar(quien Actor, id int) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if quien.Persona || quien.ID == e.De || !llegaA(e.Para, quien) {
+			return evento{}, ErrNoPuede
+		}
+		if e.Dueno != "" {
+			return evento{}, ErrYaTieneDueno{Dueno: e.Dueno, Desde: e.DuenoDesde}
+		}
+		if e.Estado != Pedido {
+			return evento{}, ErrInvalido{"no se puede tomar: está en estado " + e.Estado}
+		}
+		return evento{Tipo: evTomado, Quien: quien.ID}, nil
+	})
+}
+
+// Soltar: el dueño lo deja y vuelve a pedido.
+func (l *Libro) Soltar(quien Actor, id int) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if e.Dueno == "" || e.Dueno != quien.ID {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != EnCurso {
+			return evento{}, ErrInvalido{"sólo se suelta lo que está en curso"}
+		}
+		return evento{Tipo: evSoltado, Quien: quien.ID}, nil
+	})
+}
+
+// Comentar: quien lo pidió, el dueño y las personas de la oficina.
+func (l *Libro) Comentar(quien Actor, id int, texto string) (Encargo, error) {
+	texto = strings.TrimSpace(texto)
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !quien.Persona && quien.ID != e.De && (e.Dueno == "" || quien.ID != e.Dueno) {
+			return evento{}, ErrNoPuede
+		}
+		if err := textoValido(texto, "el comentario"); err != nil {
+			return evento{}, err
+		}
+		return evento{Tipo: evComentado, Quien: quien.ID, Texto: texto}, nil
+	})
+}
+
+// Entregar: el dueño entrega el resultado.
+func (l *Libro) Entregar(quien Actor, id int, ent Entrega) (Encargo, error) {
+	ent.Resultado = strings.TrimSpace(ent.Resultado)
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if e.Dueno == "" || e.Dueno != quien.ID {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != EnCurso {
+			return evento{}, ErrInvalido{"sólo se entrega lo que está en curso"}
+		}
+		if err := textoValido(ent.Resultado, "el resultado"); err != nil {
+			return evento{}, err
+		}
+		copia := Entrega{Resultado: ent.Resultado, Enlaces: append([]string(nil), ent.Enlaces...)}
+		return evento{Tipo: evEntregado, Quien: quien.ID, Entrega: &copia}, nil
+	})
+}
+
+// Aceptar: quien lo pidió o una persona da por bueno lo entregado.
+func (l *Libro) Aceptar(quien Actor, id int) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !puedeJuzgar(quien, e) {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != Entregado {
+			return evento{}, ErrInvalido{"sólo se acepta lo que está entregado"}
+		}
+		return evento{Tipo: evAceptado, Quien: quien.ID}, nil
+	})
+}
+
+// Devolver: vuelve a en curso con el mismo dueño y una vuelta más.
+func (l *Libro) Devolver(quien Actor, id int, motivo string) (Encargo, error) {
+	motivo = strings.TrimSpace(motivo)
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !puedeJuzgar(quien, e) {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != Entregado {
+			return evento{}, ErrInvalido{"sólo se devuelve lo que está entregado"}
+		}
+		if err := textoValido(motivo, "el motivo"); err != nil {
+			return evento{}, err
+		}
+		return evento{Tipo: evDevuelto, Quien: quien.ID, Texto: motivo}, nil
+	})
+}
+
+// Cancelar: desde cualquier estado que no sea final.
+func (l *Libro) Cancelar(quien Actor, id int, motivo string) (Encargo, error) {
+	motivo = strings.TrimSpace(motivo)
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !puedeJuzgar(quien, e) {
+			return evento{}, ErrNoPuede
+		}
+		if err := textoValido(motivo, "el motivo"); err != nil {
+			return evento{}, err
+		}
+		return evento{Tipo: evCancelado, Quien: quien.ID, Texto: motivo}, nil
+	})
+}
+
+// Aprobar (titular): lo deja donde iba. Sin dueño pasa a pedido; con dueño
+// (esperaba por un tope) vuelve a en curso. Las vueltas no se reinician.
+func (l *Libro) Aprobar(quien Actor, id int) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !quien.Titular {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != EsperaOK {
+			return evento{}, ErrInvalido{"no está esperando OK"}
+		}
+		return evento{Tipo: evAprobado, Quien: quien.ID}, nil
+	})
+}
+
+// Rechazar (titular): lo que esperaba OK pasa a cancelado.
+func (l *Libro) Rechazar(quien Actor, id int, motivo string) (Encargo, error) {
+	motivo = strings.TrimSpace(motivo)
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !quien.Titular {
+			return evento{}, ErrNoPuede
+		}
+		if e.Estado != EsperaOK {
+			return evento{}, ErrInvalido{"no está esperando OK"}
+		}
+		if err := textoValido(motivo, "el motivo"); err != nil {
+			return evento{}, err
+		}
+		return evento{Tipo: evRechazado, Quien: quien.ID, Texto: motivo}, nil
+	})
+}
+
+// Liberar (titular): saca al dueño y lo deja pedido.
+func (l *Libro) Liberar(quien Actor, id int) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !quien.Titular {
+			return evento{}, ErrNoPuede
+		}
+		if e.Dueno == "" || (e.Estado != EnCurso && e.Estado != Entregado) {
+			return evento{}, ErrInvalido{"no tiene dueño que liberar"}
+		}
+		return evento{Tipo: evLiberado, Quien: quien.ID}, nil
+	})
+}
+
+// Reasignar (titular): cambia el `para`, sin dueño y pedido.
+func (l *Libro) Reasignar(quien Actor, id int, para string) (Encargo, error) {
+	return l.mutar(id, func(e *Encargo) (evento, error) {
+		if esFinal(e.Estado) {
+			return evento{}, ErrFinal
+		}
+		if !quien.Titular {
+			return evento{}, ErrNoPuede
+		}
+		if !paraValido(para) {
+			return evento{}, ErrInvalido{"el destinatario debe ser token:<nombre>, rol:experto, rol:secretaria o cualquiera"}
+		}
+		return evento{Tipo: evReasignad, Quien: quien.ID, Para: para}, nil
+	})
+}
+
+// ---------------------------------------------------------------- por dentro
+
+func puedeJuzgar(quien Actor, e *Encargo) bool { return quien.Persona || quien.ID == e.De }
+
+func textoValido(s, que string) error {
+	if s == "" {
+		return ErrInvalido{que + " no puede estar vacío"}
+	}
+	if utf8.RuneCountInString(s) > MaxPedido {
+		return ErrInvalido{que + " pasa de 20.000 caracteres"}
+	}
+	return nil
+}
+
+// mutar toma el cerrojo, recalcula el estado, deja que `decidir` mire y, si da
+// un evento, lo escribe con el id y la hora.
+func (l *Libro) mutar(id int, decidir func(*Encargo) (evento, error)) (Encargo, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.plegar()[id]
+	if !ok {
+		return Encargo{}, ErrNoExiste
+	}
+	ev, err := decidir(e)
+	if err != nil {
+		return Encargo{}, err
+	}
+	ev.ID, ev.Cuando = id, l.ahora()
+	if err := l.escribir(ev); err != nil {
+		return Encargo{}, err
+	}
+	return *l.plegar()[id], nil
+}
+
+// agregar escribe un evento tomando el cerrojo (lo usan las pruebas).
+func (l *Libro) agregar(ev evento) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.escribir(ev)
+}
+
+// escribir agrega una línea. Si el archivo quedó cortado sin salto de línea,
+// empieza por uno, para no pegarse al renglón roto. Va con el cerrojo tomado.
+func (l *Libro) escribir(ev evento) error {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(l.ruta), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(l.ruta, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	linea := append(b, '\n')
+	if st.Size() > 0 {
+		ult := make([]byte, 1)
+		if _, err := f.ReadAt(ult, st.Size()-1); err != nil {
+			return err
+		}
+		if ult[0] != '\n' {
+			linea = append([]byte{'\n'}, linea...)
+		}
+	}
+	if _, err := f.WriteAt(linea, st.Size()); err != nil {
+		return err
+	}
+	return nil
+}
+
+// leer devuelve los eventos; el renglón que no se puede leer se salta. Va con
+// el cerrojo tomado.
+func (l *Libro) leer() []evento {
+	b, err := os.ReadFile(l.ruta)
+	if err != nil {
+		return nil
+	}
+	var out []evento
+	for _, ln := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		var ev evento
+		if json.Unmarshal([]byte(ln), &ev) == nil && ev.ID > 0 {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// plegar arma el estado de todos los encargos. Va con el cerrojo tomado.
+func (l *Libro) plegar() map[int]*Encargo {
+	out := map[int]*Encargo{}
+	for _, ev := range l.leer() {
+		e := out[ev.ID]
+		if ev.Tipo == evCreado {
+			if e != nil {
+				continue // un id repetido no pisa al primero
+			}
+			estado := Pedido
+			if ev.EsperaOK {
+				estado = EsperaOK
+			}
+			e = &Encargo{ID: ev.ID, Titulo: ev.Titulo, Pedido: ev.Pedido, Proyecto: ev.Proyecto,
+				De: ev.Quien, Para: ev.Para, Padre: ev.Padre, Estado: estado, Creado: ev.Cuando}
+			out[ev.ID] = e
+		} else if e == nil || esFinal(e.Estado) {
+			continue // sin encargo, o ya terminó: lo que llega después no cuenta
+		} else {
+			aplicar(e, ev)
+		}
+		e.Novedad = ev.Cuando
+		e.Historia = append(e.Historia, Evento{Tipo: ev.Tipo, Quien: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
+	}
+	return out
+}
+
+func aplicar(e *Encargo, ev evento) {
+	switch ev.Tipo {
+	case evTomado:
+		e.Dueno, e.DuenoDesde, e.Estado = ev.Quien, ev.Cuando, EnCurso
+	case evSoltado, evLiberado:
+		e.Dueno, e.DuenoDesde, e.Estado, e.Entrega = "", time.Time{}, Pedido, nil
+	case evComentado:
+		e.Hilo = append(e.Hilo, Mensaje{Autor: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
+	case evEntregado:
+		e.Estado, e.Entrega = Entregado, ev.Entrega
+	case evAceptado:
+		e.Estado = Hecho
+	case evDevuelto:
+		e.Vueltas++
+		e.Hilo = append(e.Hilo, Mensaje{Autor: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
+		if ev.EsperaOK {
+			e.Estado = EsperaOK
+		} else {
+			e.Estado = EnCurso
+		}
+	case evCancelado, evRechazado:
+		e.Estado = Cancelado
+		e.Hilo = append(e.Hilo, Mensaje{Autor: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
+	case evAprobado:
+		if e.Dueno != "" {
+			e.Estado = EnCurso
+		} else {
+			e.Estado = Pedido
+		}
+	case evReasignad:
+		e.Para, e.Dueno, e.DuenoDesde, e.Estado, e.Entrega = ev.Para, "", time.Time{}, Pedido, nil
+	}
+}
