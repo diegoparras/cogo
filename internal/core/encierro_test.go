@@ -148,7 +148,7 @@ func TestSeSuperponen(t *testing.T) {
 	base, oficina, otra := edificioDePrueba(t)
 	adentro := filepath.Join(oficina, "sub", "mas") // no existe todavía
 	casos := []struct {
-		a, b string
+		a, b   string
 		quiero bool
 	}{
 		{oficina, oficina, true},

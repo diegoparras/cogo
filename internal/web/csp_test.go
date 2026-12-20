@@ -78,13 +78,13 @@ func TestVisorCompatibleConLaCSP(t *testing.T) {
 		}
 		src := string(b)
 		for _, malo := range []*regexp.Regexp{
-			regexp.MustCompile(`(?i)<[a-z][^>]*\s+on[a-z]+\s*=`),    // <x onclick=…>, también en HTML armado desde JS
+			regexp.MustCompile(`(?i)<[a-z][^>]*\s+on[a-z]+\s*=`),                                                   // <x onclick=…>, también en HTML armado desde JS
 			regexp.MustCompile(`(?i)\\?["']\s*on(click|load|error|change|input|submit|mouse[a-z]+|key[a-z]+)\s*=`), // atributo escrito dentro de una cadena
 			regexp.MustCompile(`\beval\s*\(`),
 			regexp.MustCompile(`new\s+Function\s*\(`),
 			regexp.MustCompile(`(?i)javascript:`),
-			regexp.MustCompile(`setTimeout\s*\(\s*["'`+"`"+`]`),
-			regexp.MustCompile(`setInterval\s*\(\s*["'`+"`"+`]`),
+			regexp.MustCompile(`setTimeout\s*\(\s*["'` + "`" + `]`),
+			regexp.MustCompile(`setInterval\s*\(\s*["'` + "`" + `]`),
 		} {
 			if m := malo.FindString(src); m != "" {
 				t.Errorf("%s: %q no anda con la CSP del visor", f, m)
