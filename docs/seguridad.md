@@ -77,14 +77,17 @@ protege cada pieza.
   descartan los trailers. Sólo la portería los pone después: quién es (`token:<nombre>` o `user:<correo>`), si es de
   solo lectura y si es titular. Una llave nunca es titular, así que no administra ni en su oficina. Un miembro tampoco
   administra: no toca parámetros, modelo, raíces de evidencia, auditoría, export, borrado para siempre ni el mandato.
+- **La llave raíz** (`COGO_MCP_TOKEN`) entra a la oficina del vault de hoy como siempre. En `/edificio/api` da de alta y saca personas (eso arma o cierra su oficina personal y habilita su entrada), ve las oficinas, los vínculos y la auditoría, y maneja «Siempre prendida» y «Volver a intentar»; no crea oficinas compartidas ni llaves y no entra a ninguna otra oficina. Filtrada, alcanza para meter a alguien en el edificio.
 - **Una llave es de una sola oficina,** que no cambia. En otra da 403; vencida o revocada, 401. Las llaves entran sólo
   por `/mcp`; en `/api/` y en el hall dan 403.
 - **El alcance por herramienta lo decide la portería,** leyendo el pedido MCP igual que lo lee la oficina. Lo que no
   entiende lo rechaza (falla cerrado), y una herramienta fuera del alcance se rechaza antes de llegar a la oficina y
   queda en la auditoría de la portería.
 - **Los caminos se encierran.** Se rechazan (404) los que traen un segmento `.` o `..`, una barra invertida, `%2f`,
-  `%5c` o caracteres de control, y un `/o/<id>` con trampa ni siquiera mira el disco. Todo pedido sin credencial
-  recibe 401, salvo `/healthz`.
+  `%5c` o caracteres de control, y un `/o/<id>` con trampa ni siquiera mira el disco. Todo lo que trae datos
+  (`/mcp`, `/api/`, `/o/<id>/`, `/edificio/api`) pide credencial y sin ella da 401; sin credencial sólo responden
+  `/healthz`, el login y la página del hall, que no trae datos. Un camino desconocido, tramposo o una oficina sin papel
+  da 404.
 - **Una oficina nueva lee sólo su carpeta.** Una prueba citada con una ruta (`file://`, absoluta o con `..`) se
   resuelve sólo si cae dentro de la carpeta de la oficina; si cae afuera, queda rota sin leer el archivo. Las raíces de
   evidencia que agrega una titular tienen que estar dentro de la oficina. **La oficina del vault de hoy no está

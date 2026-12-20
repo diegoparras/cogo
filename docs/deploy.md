@@ -543,7 +543,7 @@ Respaldá `/edificio` igual que `/vault`.
 | `COGO_DUENO_DEL_VAULT` | el primer correo de `COGO_ADMINS` | de quién es el `/vault` de hoy. Hace falta sólo si hay más de un administrador y el vault no es del primero. Tiene que ser uno de `COGO_ADMINS`. |
 | `COGO_EDIFICIO_MAX_PRENDIDAS` | `20` | cuántas oficinas pueden estar prendidas a la vez. Al llegar al tope se apaga la que lleva más tiempo quieta (nunca una «siempre prendida»); si todas están trabajando, el pedido recibe 503 con `Retry-After: 5`. |
 | `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Si esa carpeta no existe, no se migra nada. En Docker ya viene puesta. |
-| `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina del vault de hoy como siempre (por `/mcp` y por `/api/`, también `cogo run`). En `/edificio/api` puede menos que un administrador: ve las personas y las oficinas y maneja «Siempre prendida» y «Volver a intentar», pero no crea oficinas ni llaves ni entra a las demás oficinas. |
+| `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina del vault de hoy como siempre (por `/mcp` y por `/api/`, también `cogo run`). En `/edificio/api` da de alta y saca personas (eso arma o cierra su oficina personal y habilita su entrada), ve las oficinas, los vínculos y la auditoría, y maneja «Siempre prendida» y «Volver a intentar»; no crea oficinas compartidas ni llaves y no entra a ninguna oficina. Cuidala: filtrada, alcanza para meter a alguien en el edificio. |
 
 Las oficinas se apagan solas tras 15 minutos sin pedidos. El proceso de una oficina nueva no recibe las claves del
 contenedor: sólo `PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR` y su carpeta. Así una oficina no gasta el modelo,
@@ -573,7 +573,7 @@ La primera vez que `cogo edificio` arranca y no encuentra la marca `migrado.json
 
 Con la marca, no vuelve a hacer nada. Si el proceso se corta a la mitad, la marca no está y la próxima vez completa lo
 que falte sin duplicar (una llave revocada no resucita). La marca y no `oficinas.json` es lo que cuenta, porque
-deshacer o vencer una oficina también escribe `oficinas.json`.
+deshacer o vencer una oficina también escribe `oficinas.json`. Ojo con las llaves: después de la marca, `tokens.json` y el edificio no se sincronizan (ver «Cómo volver atrás»).
 
 **Un cambio chico:** el vencimiento de las llaves migradas pasa a contarse por **día UTC** (una llave que vence el
 `2026-12-31` entra hasta el final de ese día en UTC). Antes se contaba por día local.
@@ -595,6 +595,7 @@ deshacer o vencer una oficina también escribe `oficinas.json`.
   llaves: dejaría a tus agentes afuera sin avisar.
 - *«la llave … el vencimiento … no es una fecha»*: una llave de `tokens.json` tiene un vencimiento que no se entiende.
   Corregilo en el archivo.
+- *«no se pudo mirar la carpeta del vault …»*: la carpeta existe pero no se puede mirar (por ejemplo, permisos). Corta el arranque; corregí los permisos.
 - Si `COGO_VAULT` no existe, o no es una carpeta, **no es un error**: se avisa en el log, no se migra nada y el
   edificio arranca sin la oficina del vault de hoy. Fijate en ese aviso.
 
@@ -618,7 +619,7 @@ Si revocaste una llave porque se filtró, **revocala en los dos lados**.
 ### Lo que ve quien administra el edificio
 
 - **Por la web,** quien administra el edificio no entra a ninguna oficina en la que no está. Ve la lista de personas
-  con sus correos y su último uso, y de cada oficina nombre, tipo, titulares, cantidad de miembros, tamaño y estado, y
+  con su correo, su oficina y su alta, y de cada oficina nombre, tipo, titulares, cantidad de miembros, tamaño y estado, y
   ve todos los vínculos. Los vínculos dicen quién se relaciona
   con quién, así que son sensibles.
 - **En el disco, puede leer todo.** Los vaults son Markdown sin cifrar, como hoy. Quien administra el servidor lee
