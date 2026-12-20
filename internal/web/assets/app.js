@@ -744,6 +744,8 @@ function initMenu() {
 }
 
 function initTabs() {
+  // La pestaña Encargos sólo existe dentro de una oficina del edificio (detrás de la portería).
+  if (ENOFICINA) { $("#grupoColmena").classList.remove("hidden"); $("#divColmena").classList.remove("hidden"); }
   $$(".tab").forEach(b => b.addEventListener("click", () => {
     state.editing = null; // salir a una pestaña siempre cierra el editor abierto
     state.view = b.dataset.view;
@@ -768,6 +770,14 @@ const HASH_ALIASES = { pack: "agents" };
 function applyHash() {
   let h = (location.hash || "").replace(/^#/, "");
   if (!h) return;
+  // #encargos?agente=token:<nombre> (lo trae el hall con «Ver sus encargos»).
+  const iq = h.indexOf("?");
+  if (iq >= 0) {
+    const consulta = h.slice(iq + 1);
+    h = h.slice(0, iq);
+    if (h === "encargos" && ENOFICINA) encLeerHash(consulta);
+  }
+  if (h === "encargos" && !ENOFICINA) return;
   if (HASH_ALIASES[h]) {
     h = HASH_ALIASES[h];
     history.replaceState(null, "", location.pathname + location.search + "#" + h);
@@ -878,7 +888,7 @@ function render() {
   const main = el("div", "view-root");
   host.appendChild(main);
   if (state.editing) { renderEditor(main); return; }
-  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, guard: renderGuard, xray: renderVeracidad }[state.view])(main);
+  ({ vault: renderVault, fresh: renderFresh, agents: renderAgents, graph: renderGraph, lint: renderLint, guard: renderGuard, xray: renderVeracidad, encargos: renderEncargos }[state.view])(main);
 }
 
 // ---------- vault ----------
@@ -933,7 +943,7 @@ async function deleteNote(id) {
 // cree — con cien notas ya no encontrás nada. Lo único que NO cambia es el orden
 // por defecto: primero lo que necesita atención, que es la opinión de COGO.
 async function renderVault(main) {
-  const st = window.__vault || (window.__vault = { q: "", author: "", sort: "atencion", limit: 25, from: "", to: "" });
+  const st = window.__vault || (window.__vault = { q: "", author: "", sort: "atencion", limit: filasGuardadas("vault"), from: "", to: "" });
   st.offset = 0;
 
   viewHead(main, "Suite Escriba · Memoria", "Vault", "Todo lo que sabés del proyecto, con un color de confianza que COGO computa solo: verde confiá, amarillo ojo, rojo no.");
@@ -1037,7 +1047,7 @@ async function renderVault(main) {
     cuenta.textContent = r.total === 0 ? "" :
       (hasta - desde + 1 === r.total ? r.total + " nota(s)" : "mostrando " + desde + "–" + hasta + " de " + r.total);
     masWrap.textContent = "";
-    if (r.total) masWrap.appendChild(paginador(st, r.total, () => recargar(false)));
+    if (r.total) masWrap.appendChild(paginador(st, r.total, () => recargar(false), "vault"));
     if (!r.total) {
       list.appendChild(el("div", "empty", st.q || st.author || state.project || st.from || st.to || (state.vaultColors && state.vaultColors.size)
         ? "Ninguna nota coincide con esos filtros." : "Todavía no hay notas."));
@@ -1211,58 +1221,82 @@ function etiquetaRango(st) {
 }
 
 // ---------- paginador ----------
-// El "cargar más" anterior no decía dónde estabas ni cuánto faltaba, y no había
-// forma de volver. Esto es un paginador de verdad: tamaño de página elegible
-// (incluido "todas"), saltos, y la cuenta a la vista.
-function paginador(st, total, onChange) {
+// La regla de Diego para toda tabla o listado: «Filas por página» con 10, 25, 50, Todas y
+// Personalizado (de 1 a 1000), 25 por defecto, el rango a la vista («26–50 de 690») y botones
+// para ir de página. La elección se recuerda por tabla en el navegador (`cogo.filas.<clave>`)
+// y al filtrar u ordenar se vuelve a la página 1 (cada vista pone st.offset = 0 al recargar).
+const FILAS_OPCIONES = [10, 25, 50];
+const FILAS_POR_DEFECTO = 25;
+const FILAS_MAX = 1000;
+// filasGuardadas devuelve lo que se eligió antes para esa tabla (un número, o "all").
+function filasGuardadas(clave) {
+  let v = null;
+  try { v = localStorage.getItem("cogo.filas." + clave); } catch (e) { /* sin almacenamiento: queda el 25 */ }
+  if (v === "all") return "all";
+  const n = parseInt(v, 10);
+  return n >= 1 && n <= FILAS_MAX ? n : FILAS_POR_DEFECTO;
+}
+function guardarFilas(clave, limit) {
+  if (!clave) return;
+  try { localStorage.setItem("cogo.filas." + clave, String(limit)); } catch (e) { /* idem */ }
+}
+function paginador(st, total, onChange, clave) {
   const wrap = el("div", "pager");
   const todas = st.limit === "all";
-  const tam = todas ? total : st.limit;
+  const tam = todas ? Math.max(total, 1) : st.limit;
   const pagina = todas ? 1 : Math.floor(st.offset / tam) + 1;
   const paginas = todas ? 1 : Math.max(1, Math.ceil(total / tam));
+  const cambiar = (limit) => { st.limit = limit; st.offset = 0; guardarFilas(clave, limit); onChange(); };
 
+  const lbl = el("label", "pager-lbl", "Filas por página");
   const sel = el("select", "vault-sel pager-sel");
-  [[10, "10 por página"], [25, "25 por página"], [100, "100 por página"], ["all", "todas"], ["custom", "personalizado…"]]
-    .forEach(([v, l]) => sel.appendChild(Object.assign(el("option", null, l), { value: v })));
-  const esEstandar = [10, 25, 100].includes(st.limit) || todas;
+  sel.id = "pagfilas-" + (clave || "x");
+  lbl.htmlFor = sel.id;
+  FILAS_OPCIONES.forEach(n => sel.appendChild(Object.assign(el("option", null, String(n)), { value: String(n) })));
+  sel.appendChild(Object.assign(el("option", null, "Todas"), { value: "all" }));
+  sel.appendChild(Object.assign(el("option", null, "Personalizado…"), { value: "custom" }));
+  const esEstandar = FILAS_OPCIONES.includes(st.limit) || todas;
   sel.value = esEstandar ? String(st.limit) : "custom";
   sel.addEventListener("change", () => {
     if (sel.value === "custom") { pintarCustom(true); return; }
-    st.limit = sel.value === "all" ? "all" : parseInt(sel.value, 10);
-    st.offset = 0; onChange();
+    cambiar(sel.value === "all" ? "all" : parseInt(sel.value, 10));
   });
-  wrap.appendChild(sel);
+  wrap.append(lbl, sel);
 
   const customBox = el("span", "pager-custom");
   wrap.appendChild(customBox);
   function pintarCustom(foco) {
     customBox.textContent = "";
     const inp = el("input", "pager-num");
-    inp.type = "number"; inp.min = "1"; inp.max = "1000"; inp.value = esEstandar ? 50 : st.limit;
-    inp.setAttribute("aria-label", "notas por página");
+    inp.type = "number"; inp.min = "1"; inp.max = String(FILAS_MAX); inp.value = esEstandar ? 50 : st.limit;
+    inp.setAttribute("aria-label", "filas por página (de 1 a " + FILAS_MAX + ")");
     const ap = el("button", "mini ghost", "ok");
-    const set = () => {
-      const v = Math.max(1, Math.min(1000, parseInt(inp.value, 10) || 25));
-      st.limit = v; st.offset = 0; onChange();
-    };
+    const set = () => cambiar(Math.max(1, Math.min(FILAS_MAX, parseInt(inp.value, 10) || FILAS_POR_DEFECTO)));
     ap.addEventListener("click", set);
     inp.addEventListener("keydown", e => { if (e.key === "Enter") set(); });
-    customBox.append(inp, el("span", "pager-lbl", "por página"), ap);
+    customBox.append(inp, ap);
     if (foco) inp.focus();
   }
   if (!esEstandar) pintarCustom(false);
+
+  // El rango a la vista: «26–50 de 690».
+  const desde = total === 0 ? 0 : (todas ? 1 : st.offset + 1);
+  const hasta = todas ? total : Math.min(st.offset + tam, total);
+  const rango = el("span", "pager-rango", desde + "–" + hasta + " de " + total);
+  rango.setAttribute("aria-live", "polite");
+  wrap.appendChild(rango);
 
   if (!todas && paginas > 1) {
     const nav = el("div", "pager-nav");
     const ir = (p) => { st.offset = (p - 1) * tam; onChange(); };
     const flecha = (txt, destino, activo, titulo) => {
       const b = el("button", "pager-b", txt);
-      b.title = titulo; b.disabled = !activo;
+      b.title = titulo; b.setAttribute("aria-label", titulo); b.disabled = !activo;
       if (activo) b.addEventListener("click", () => ir(destino));
       return b;
     };
-    nav.appendChild(flecha("«", 1, pagina > 1, "Primera"));
-    nav.appendChild(flecha("‹", pagina - 1, pagina > 1, "Anterior"));
+    nav.appendChild(flecha("«", 1, pagina > 1, "Primera página"));
+    nav.appendChild(flecha("‹", pagina - 1, pagina > 1, "Página anterior"));
 
     const num = el("input", "pager-pag");
     num.type = "number"; num.min = "1"; num.max = String(paginas); num.value = pagina;
@@ -1272,8 +1306,8 @@ function paginador(st, total, onChange) {
     num.addEventListener("blur", () => { if (parseInt(num.value, 10) !== pagina) saltar(); });
     nav.append(num, el("span", "pager-de", "de " + paginas));
 
-    nav.appendChild(flecha("›", pagina + 1, pagina < paginas, "Siguiente"));
-    nav.appendChild(flecha("»", paginas, pagina < paginas, "Última"));
+    nav.appendChild(flecha("›", pagina + 1, pagina < paginas, "Página siguiente"));
+    nav.appendChild(flecha("»", paginas, pagina < paginas, "Última página"));
     wrap.appendChild(nav);
   }
   return wrap;
@@ -3621,10 +3655,582 @@ function showTokenGate(withLockatusBack) {
   setTimeout(() => inp.focus(), 50);
 }
 
+// ---------- encargos ----------
+// La pantalla de los encargos entre agentes (diseño 7.10). Sólo existe bajo /o/<id>/ (detrás de la portería).
+// Todo lo que escribe un agente (títulos, pedidos, hilos, entregas) se pinta con textContent: acá no se arma
+// HTML con texto ajeno, y una prueba (TestEncargosSinInnerHTML) lo vigila entre estas dos marcas.
+const ENC_ESTADOS = [["espera_ok", "Espera tu OK"], ["pedido", "Pedido"], ["en_curso", "En curso"],
+  ["entregado", "Entregado"], ["hecho", "Hecho"], ["cancelado", "Cancelado"]];
+const ENC_NOMBRE_ESTADO = Object.fromEntries(ENC_ESTADOS);
+const ENC_FINALES = ["hecho", "cancelado"];
+const ENC_EVENTOS = { creado: "lo creó", tomado: "lo tomó", soltado: "lo soltó", comentado: "comentó", entregado: "entregó",
+  aceptado: "aceptó la entrega", devuelto: "devolvió la entrega", cancelado: "lo canceló", aprobado: "lo aprobó",
+  rechazado: "lo rechazó", liberado: "lo liberó", reasignado: "lo reasignó" };
+const ENC_ESTADO_AGENTE = { activo: "activo", reciente: "reciente", dormido: "dormido", nunca: "nunca entró" };
+const ENC_VISTA = { estado: "", texto: "", agente: "", limit: filasGuardadas("encargos"), offset: 0 };
+
+// La oficina donde está parado el visor (/o/<id>/).
+function encOficina() {
+  const m = new URL(document.baseURI).pathname.match(/^\/o\/([^/]+)/);
+  return m ? m[1] : "";
+}
+// Cómo se le dice a quien hace o pide algo: token:claude-bea → claude-bea; user:ana@x.com → ana@x.com.
+function encNombre(actor) {
+  if (!actor) return "—";
+  if (actor.startsWith("token:") || actor.startsWith("user:")) return actor.slice(actor.indexOf(":") + 1);
+  if (actor.startsWith("rol:")) return "rol " + actor.slice(4);
+  return actor;
+}
+// encActor: el nombre de un agente que lleva a su tarjeta en el hall; lo demás es texto.
+function encActor(actor) {
+  if (actor && actor.startsWith("token:") && encOficina()) {
+    const a = el("a", "enc-agente", encNombre(actor));
+    a.href = "/edificio/#oficinas/" + encodeURIComponent(encOficina());
+    a.title = "Ver al agente en el hall";
+    return a;
+  }
+  return el("span", null, encNombre(actor));
+}
+function encCuando(iso) { return iso ? haceRato(iso) : "—"; }
+function encFechaLarga(iso) {
+  const d = asDate(iso);
+  return d.toLocaleDateString("es-AR") + " " + d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+}
+
+// Los agentes de la oficina, tal como los ve el hall (las llaves vivas con su estado). Si el pedido falla (no es titular,
+// o el hall no está), queda null y «para» pasa a texto libre.
+let ENC_AGENTES = null;
+async function encCargarAgentes() {
+  ENC_AGENTES = null;
+  if (!encOficina()) return null;
+  try {
+    const res = await fetch("/edificio/api/oficinas/" + encodeURIComponent(encOficina()) + "/llaves",
+      { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const j = await res.json();
+    ENC_AGENTES = (j.llaves || []).filter(l => !l.revocada_el && l.nombre);
+  } catch (e) { ENC_AGENTES = null; }
+  return ENC_AGENTES;
+}
+function encAgentePorActor(actor) {
+  if (!ENC_AGENTES || !actor || !actor.startsWith("token:")) return null;
+  return ENC_AGENTES.find(l => "token:" + l.nombre === actor) || null;
+}
+
+// encFetch: pedido a la API de encargos de la oficina. Siempre devuelve {ok, status, datos, error}; el texto del error
+// ya viene en castellano del servidor.
+async function encFetch(ruta, cuerpo) {
+  const opt = { credentials: "same-origin", headers: { Accept: "application/json" } };
+  const tok = localStorage.getItem("cogo.token");
+  if (tok) opt.headers.Authorization = "Bearer " + tok;
+  if (cuerpo !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(cuerpo);
+  }
+  let res;
+  try { res = await fetch(ruta, opt); }
+  catch (e) { return { ok: false, status: 0, error: "No se pudo conectar con la oficina. Revisá tu conexión." }; }
+  let datos = null;
+  try { datos = await res.json(); } catch (e) { /* sin cuerpo */ }
+  if (!res.ok) return { ok: false, status: res.status, datos, error: (datos && datos.error) || "No se pudo completar. Probá de nuevo." };
+  return { ok: true, status: res.status, datos };
+}
+
+// ---- modales propios, apilables, con foco atrapado y Escape ----
+const ENC_PILA = [];
+document.addEventListener("keydown", e => {
+  const tope = ENC_PILA[ENC_PILA.length - 1];
+  if (!tope) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); tope.cerrar(); return; }
+  if (e.key !== "Tab") return;
+  const foco = [...tope.card.querySelectorAll("a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])")]
+    .filter(n => n.offsetParent !== null);
+  if (!foco.length) return;
+  const primero = foco[0], ultimo = foco[foco.length - 1];
+  if (!tope.card.contains(document.activeElement)) { e.preventDefault(); primero.focus(); }
+  else if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
+  else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
+}, true);
+
+// encModal abre un modal con título; `armar(cuerpo, cerrar)` lo llena. Devuelve {card, cuerpo, cerrar}.
+function encModal(titulo, armar, ancho) {
+  const antes = document.activeElement;
+  const back = el("div", "modal-back confirm-back");
+  const card = el("div", "modal-card enc-modal" + (ancho ? " enc-ancha" : ""));
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  const tit = el("h2", "modal-tit", titulo);
+  tit.id = "encTit" + (ENC_PILA.length + 1);
+  card.setAttribute("aria-labelledby", tit.id);
+  const x = el("button", "modal-x"); x.type = "button"; x.setAttribute("aria-label", "Cerrar");
+  x.appendChild(el("span", null, "×"));
+  const cuerpo = el("div", "modal-cuerpo");
+  card.append(x, tit, cuerpo);
+  back.appendChild(card);
+  document.body.appendChild(back);
+  requestAnimationFrame(() => back.classList.add("show"));
+  const m = { card, cuerpo, titulo: tit };
+  m.cerrar = () => {
+    const i = ENC_PILA.indexOf(m);
+    if (i >= 0) ENC_PILA.splice(i, 1);
+    back.classList.remove("show");
+    setTimeout(() => back.remove(), 160);
+    if (antes && typeof antes.focus === "function" && document.contains(antes)) antes.focus();
+    if (m.alCerrar) m.alCerrar();
+  };
+  x.addEventListener("click", m.cerrar);
+  back.addEventListener("mousedown", e => { if (e.target === back) m.cerrar(); });
+  ENC_PILA.push(m);
+  armar(cuerpo, m);
+  const primero = card.querySelector("textarea, input, select, .enc-acciones button") || x;
+  setTimeout(() => primero.focus(), 40);
+  return m;
+}
+
+// encPedirTexto: un modal con una caja de texto. Resuelve con el texto, o null si se cancela.
+function encPedirTexto({ titulo, mensaje, etiqueta, obligatorio, confirmar }) {
+  return new Promise(resolve => {
+    let listo = false;
+    const fin = (v) => { if (listo) return; listo = true; resolve(v); };
+    encModal(titulo, (cuerpo, m) => {
+      if (mensaje) cuerpo.appendChild(el("p", null, mensaje));
+      const lab = el("label", "enc-lbl", etiqueta);
+      const ta = el("textarea", "enc-texto"); ta.rows = 4; ta.maxLength = 2000;
+      ta.id = "encTexto" + ENC_PILA.length;
+      lab.htmlFor = ta.id;
+      const err = el("div", "enc-error"); err.setAttribute("role", "alert");
+      cuerpo.append(lab, ta, err);
+      const acc = el("div", "modal-acciones enc-acciones");
+      const no = el("button", "ghost", "Cancelar"); no.type = "button";
+      const si = el("button", null, confirmar || "Aceptar"); si.type = "button";
+      acc.append(no, si);
+      cuerpo.appendChild(acc);
+      no.addEventListener("click", m.cerrar);
+      si.addEventListener("click", () => {
+        const t = ta.value.trim();
+        if (obligatorio && !t) { err.textContent = "Escribí el motivo."; ta.focus(); return; }
+        fin(t); m.cerrar();
+      });
+      m.alCerrar = () => fin(null);
+    });
+  });
+}
+
+// encConfirmar: pregunta sí o no en un modal de la pila (así el Escape cierra sólo el de arriba).
+function encConfirmar({ titulo, mensaje, confirmar }) {
+  return new Promise(resolve => {
+    let listo = false;
+    const fin = (v) => { if (listo) return; listo = true; resolve(v); };
+    encModal(titulo, (cuerpo, m) => {
+      cuerpo.appendChild(el("p", null, mensaje));
+      const acc = el("div", "modal-acciones enc-acciones");
+      const no = el("button", "ghost", "Cancelar"); no.type = "button";
+      const si = el("button", null, confirmar || "Aceptar"); si.type = "button";
+      acc.append(no, si); cuerpo.appendChild(acc);
+      no.addEventListener("click", m.cerrar);
+      si.addEventListener("click", () => { fin(true); m.cerrar(); });
+      m.alCerrar = () => fin(false);
+    });
+  });
+}
+
+// ---- la lista ----
+async function renderEncargos(main) {
+  if (!encOficina()) {
+    viewHead(main, "Colmena", "Encargos", "Los encargos viven dentro de una oficina del edificio.");
+    return;
+  }
+  if (!state.me) state.me = await api("/auth/me").catch(() => ({}));
+  viewHead(main, "Colmena · pedidos entre agentes", "Encargos",
+    "Lo que se piden entre sí los agentes de esta oficina. Cada encargo tiene un pedido, un hilo de mensajes y una entrega.");
+
+  const barra = el("div", "viewbar enc-barra");
+  const nuevo = el("button", null, "Nuevo encargo"); nuevo.type = "button";
+  barra.appendChild(nuevo);
+  const buscar = el("input", "vault-q");
+  buscar.type = "search"; buscar.placeholder = "buscar por título"; buscar.setAttribute("aria-label", "Buscar encargos por título");
+  buscar.value = ENC_VISTA.texto;
+  barra.appendChild(buscar);
+  main.appendChild(barra);
+
+  const chips = el("div", "enc-chips");
+  chips.setAttribute("role", "group"); chips.setAttribute("aria-label", "Filtrar por estado");
+  main.appendChild(chips);
+  const filtroAgente = el("div", "enc-filtro");
+  main.appendChild(filtroAgente);
+  const aviso = el("div", "enc-aviso hidden"); aviso.setAttribute("role", "alert");
+  main.appendChild(aviso);
+  const cuenta = el("div", "vault-cuenta");
+  main.appendChild(cuenta);
+  const lista = el("div", "enc-lista");
+  main.appendChild(lista);
+  const pie = el("div", "vault-mas");
+  main.appendChild(pie);
+
+  let datos = { encargos: [], cuentas: {} };
+
+  function pintarChips() {
+    chips.textContent = "";
+    const todos = Object.values(datos.cuentas || {}).reduce((a, n) => a + n, 0);
+    const mk = (valor, texto, n, extra) => {
+      const b = el("button", "pilltog enc-chip" + (extra || "") + (ENC_VISTA.estado === valor ? " on" : ""));
+      b.type = "button"; b.setAttribute("aria-pressed", ENC_VISTA.estado === valor ? "true" : "false");
+      b.append(el("span", null, texto), el("span", "enc-n", String(n)));
+      b.addEventListener("click", () => { ENC_VISTA.estado = valor; ENC_VISTA.offset = 0; cargar(); });
+      chips.appendChild(b);
+    };
+    const nOk = (datos.cuentas || {}).espera_ok || 0;
+    mk("espera_ok", ENC_NOMBRE_ESTADO.espera_ok, nOk, nOk > 0 ? " enc-chip-ok" : "");
+    mk("", "Todos", todos);
+    ENC_ESTADOS.filter(([v]) => v !== "espera_ok").forEach(([v, t]) => mk(v, t, (datos.cuentas || {})[v] || 0));
+  }
+  function pintarFiltroAgente() {
+    filtroAgente.textContent = "";
+    if (!ENC_VISTA.agente) return;
+    const chip = el("span", "repo-foco enc-foco");
+    chip.appendChild(el("span", null, "agente: " + encNombre(ENC_VISTA.agente)));
+    const x = el("button", "mini ghost", "×"); x.type = "button";
+    x.setAttribute("aria-label", "Quitar el filtro por agente");
+    x.addEventListener("click", () => { ENC_VISTA.agente = ""; ENC_VISTA.offset = 0; cargar(); });
+    chip.appendChild(x);
+    filtroAgente.appendChild(chip);
+  }
+  function mostrarAviso(t) { aviso.textContent = t || ""; aviso.classList.toggle("hidden", !t); }
+
+  function celda(tr, ...hijos) { const td = el("td"); td.append(...hijos.filter(Boolean)); tr.appendChild(td); return td; }
+  function punto(actor) {
+    const ag = encAgentePorActor(actor);
+    if (!ag) return null;
+    const est = ENC_ESTADO_AGENTE[ag.estado] || ENC_ESTADO_AGENTE.nunca;
+    const p = el("span", "enc-punto enc-" + (ENC_ESTADO_AGENTE[ag.estado] ? ag.estado : "nunca"));
+    p.setAttribute("aria-hidden", "true");
+    p.title = encNombre(actor) + ": " + est;
+    return [p, el("span", "enc-sr", " (" + est + ")")];
+  }
+  function pintarTabla() {
+    lista.textContent = ""; pie.textContent = "";
+    const filas = datos.encargos || [];
+    cuenta.textContent = "";
+    if (!filas.length) {
+      const hay = ENC_VISTA.estado || ENC_VISTA.texto || ENC_VISTA.agente;
+      lista.appendChild(el("div", "empty", hay ? "Ningún encargo coincide con esos filtros." : "Todavía no hay encargos. Cuando un agente (o vos) pida algo, aparece acá."));
+      return;
+    }
+    const total = filas.length;
+    if (ENC_VISTA.limit !== "all" && ENC_VISTA.offset >= total) ENC_VISTA.offset = 0;
+    const tam = ENC_VISTA.limit === "all" ? total : ENC_VISTA.limit;
+    const trozo = filas.slice(ENC_VISTA.offset, ENC_VISTA.offset + tam);
+
+    const tabla = el("table", "enc-tabla");
+    tabla.appendChild(el("caption", "enc-sr", "Encargos"));
+    const cab = el("tr");
+    ["#", "Título", "De → para", "Dueño", "Estado", "Vueltas", "Última novedad"].forEach(t => {
+      const th = el("th", null, t); th.scope = "col"; cab.appendChild(th);
+    });
+    const thead = el("thead"); thead.appendChild(cab); tabla.appendChild(thead);
+    const tbody = el("tbody");
+    trozo.forEach(e => {
+      const tr = el("tr", "enc-fila" + (e.estado === "espera_ok" ? " enc-fila-ok" : ""));
+      celda(tr, el("span", "enc-id", "#" + e.id));
+      const abrir = el("button", "enc-abrir", e.titulo); abrir.type = "button";
+      abrir.title = "Abrir el encargo #" + e.id;
+      abrir.addEventListener("click", ev => { ev.stopPropagation(); abrirEncargo(e.id); });
+      celda(tr, abrir);
+      celda(tr, encActor(e.de), el("span", "enc-flecha", " → "), encActor(e.para));
+      celda(tr, e.dueno ? encActor(e.dueno) : el("span", "enc-nadie", "—"), ...(e.dueno ? (punto(e.dueno) || []) : []));
+      celda(tr, el("span", "enc-estado enc-e-" + e.estado, ENC_NOMBRE_ESTADO[e.estado] || e.estado));
+      celda(tr, el("span", "enc-num", String(e.vueltas || 0)));
+      const novedad = el("td"); novedad.appendChild(el("span", "enc-cuando", encCuando(e.novedad)));
+      novedad.title = encFechaLarga(e.novedad); tr.appendChild(novedad);
+      tr.addEventListener("click", () => abrirEncargo(e.id));
+      tbody.appendChild(tr);
+    });
+    tabla.appendChild(tbody);
+    const envoltura = el("div", "enc-tabla-wrap"); envoltura.appendChild(tabla);
+    lista.appendChild(envoltura);
+    pie.appendChild(paginador(ENC_VISTA, total, () => { pintarTabla(); lista.scrollIntoView({ block: "nearest" }); }, "encargos"));
+  }
+
+  async function cargar() {
+    const q = new URLSearchParams();
+    if (ENC_VISTA.estado) q.set("estado", ENC_VISTA.estado);
+    if (ENC_VISTA.texto) q.set("texto", ENC_VISTA.texto);
+    if (ENC_VISTA.agente) q.set("agente", ENC_VISTA.agente);
+    setWorking(cuenta, "buscando…");
+    const r = await encFetch("api/encargos" + (q.toString() ? "?" + q.toString() : ""));
+    if (!r.ok) { cuenta.textContent = ""; mostrarAviso(r.error); return; }
+    mostrarAviso("");
+    datos = r.datos || { encargos: [], cuentas: {} };
+    datos.encargos = (datos.encargos || []).slice().sort((a, b) => new Date(b.novedad) - new Date(a.novedad));
+    pintarChips(); pintarFiltroAgente(); pintarTabla();
+  }
+
+  let t = 0;
+  buscar.addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(() => { ENC_VISTA.texto = buscar.value.trim(); ENC_VISTA.offset = 0; cargar(); }, 260);
+  });
+  nuevo.addEventListener("click", () => abrirNuevoEncargo(cargar));
+  ENC_RECARGAR = cargar;
+  await encCargarAgentes();
+  await cargar();
+}
+let ENC_RECARGAR = null;
+
+// ---- un encargo, entero ----
+async function abrirEncargo(id) {
+  const m = encModal("Encargo #" + id, () => {}, true);
+  m.cuerpo.appendChild(el("p", "enc-cargando", "Cargando…"));
+  const r = await encFetch("api/encargos/" + encodeURIComponent(id));
+  m.cuerpo.textContent = "";
+  if (!r.ok) { const e = el("div", "enc-error", r.error); e.setAttribute("role", "alert"); m.cuerpo.appendChild(e); return; }
+  pintarEncargo(m, r.datos);
+}
+
+function encBloque(titulo) {
+  const s = el("section", "enc-bloque");
+  s.appendChild(el("h3", "enc-h3", titulo));
+  return s;
+}
+
+// encBotones: lo que toca según el estado y quién mira (diseño 7.10). Lo de los titulares lo vuelve a chequear el servidor.
+function encBotones(e) {
+  const yo = (state.me && state.me.caller) || "";
+  const titular = !!(state.me && state.me.titular);
+  const final = ENC_FINALES.includes(e.estado);
+  const b = [];
+  if (e.estado === "espera_ok" && titular) {
+    b.push({ id: "aprobar", t: "Aprobar" });
+    b.push({ id: "rechazar", t: "Rechazar", motivo: "obligatorio", peligro: true });
+  }
+  if (e.estado === "entregado") {
+    b.push({ id: "aceptar", t: "Aceptar la entrega" });
+    b.push({ id: "devolver", t: "Devolver", motivo: "obligatorio" });
+  }
+  if (e.estado === "en_curso" && titular) {
+    b.push({ id: "liberar", t: "Liberar", confirma: "Se lo saca a quien lo tiene y vuelve a quedar pedido." });
+    b.push({ id: "reasignar", t: "Reasignar" });
+  }
+  if (!final) b.push({ id: "comentar", t: "Comentar" });
+  if (!final && e.de === yo) b.push({ id: "cancelar", t: "Cancelar el encargo", motivo: "opcional", peligro: true });
+  return b;
+}
+
+function pintarEncargo(m, e) {
+  m.titulo.textContent = "Encargo #" + e.id;
+  const c = m.cuerpo;
+  c.textContent = "";
+  c.appendChild(el("h3", "enc-titulo", e.titulo));
+  const meta = el("div", "enc-meta");
+  const par = (k, ...v) => { const d = el("div", "enc-par"); d.appendChild(el("span", "enc-k", k)); const s = el("span", "enc-v"); s.append(...v); d.appendChild(s); meta.appendChild(d); };
+  par("Estado", el("span", "enc-estado enc-e-" + e.estado, ENC_NOMBRE_ESTADO[e.estado] || e.estado));
+  par("De", encActor(e.de));
+  par("Para", encActor(e.para));
+  par("Dueño", e.dueno ? encActor(e.dueno) : el("span", "enc-nadie", "nadie todavía"), ...(e.dueno ? (() => { const p = punto2(e.dueno); return p ? [" ", p] : []; })() : []));
+  if (e.proyecto) par("Proyecto", el("span", null, e.proyecto));
+  par("Vueltas", el("span", null, String(e.vueltas || 0)));
+  par("Última novedad", el("span", null, encFechaLarga(e.novedad)));
+  c.appendChild(meta);
+
+  const pedido = encBloque("Pedido");
+  pedido.appendChild(el("div", "enc-texto-largo", e.pedido || "(sin detalle)"));
+  c.appendChild(pedido);
+
+  if (e.entrega) {
+    const ent = encBloque("Entrega");
+    ent.appendChild(el("div", "enc-texto-largo", e.entrega.resultado || ""));
+    (e.entrega.enlaces || []).forEach(u => {
+      if (/^https?:\/\//i.test(u)) {
+        const a = el("a", "enc-enlace", u); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer";
+        ent.appendChild(a);
+      } else ent.appendChild(el("div", "enc-enlace", u));
+    });
+    c.appendChild(ent);
+  }
+
+  const hilo = encBloque("Hilo");
+  if (!(e.hilo || []).length) hilo.appendChild(el("p", "enc-nadie", "Todavía no hay mensajes."));
+  (e.hilo || []).forEach(h => {
+    const it = el("div", "enc-msg");
+    const cab = el("div", "enc-msg-cab"); cab.append(encActor(h.autor), el("span", "enc-cuando", " · " + encFechaLarga(h.cuando)));
+    it.append(cab, el("div", "enc-texto-largo", h.texto));
+    hilo.appendChild(it);
+  });
+  c.appendChild(hilo);
+
+  const hist = encBloque("Historia");
+  const ol = el("ol", "enc-historia");
+  (e.historia || []).forEach(ev => {
+    const li = el("li");
+    li.append(encActor(ev.quien), el("span", null, " " + (ENC_EVENTOS[ev.tipo] || ev.tipo)),
+      el("span", "enc-cuando", " · " + encFechaLarga(ev.cuando)));
+    if (ev.texto) li.appendChild(el("div", "enc-texto-largo enc-motivo", ev.texto));
+    ol.appendChild(li);
+  });
+  hist.appendChild(ol);
+  c.appendChild(hist);
+
+  const err = el("div", "enc-error"); err.setAttribute("role", "alert");
+  const acc = el("div", "modal-acciones enc-acciones");
+  const cerrar = el("button", "ghost", "Cerrar"); cerrar.type = "button";
+  cerrar.addEventListener("click", m.cerrar);
+  acc.appendChild(cerrar);
+  encBotones(e).forEach(bt => {
+    const b = el("button", bt.peligro ? "danger-btn" : "", bt.t); b.type = "button";
+    b.addEventListener("click", async () => {
+      err.textContent = "";
+      const cuerpo = {};
+      if (bt.id === "comentar") {
+        const t = await encPedirTexto({ titulo: "Comentar en #" + e.id, etiqueta: "Tu mensaje", obligatorio: true, confirmar: "Enviar" });
+        if (t === null) return;
+        cuerpo.texto = t;
+      } else if (bt.id === "reasignar") {
+        const a = await encPedirPara(e.id);
+        if (a === null) return;
+        cuerpo.para = a;
+      } else if (bt.motivo) {
+        const t = await encPedirTexto({ titulo: bt.t + " #" + e.id, etiqueta: bt.motivo === "obligatorio" ? "Motivo" : "Motivo (opcional)",
+          obligatorio: bt.motivo === "obligatorio", confirmar: bt.t });
+        if (t === null) return;
+        cuerpo.motivo = t;
+      } else if (bt.confirma) {
+        if (!(await encConfirmar({ titulo: bt.t + " #" + e.id, mensaje: bt.confirma, confirmar: bt.t }))) return;
+      }
+      acc.querySelectorAll("button").forEach(x => { x.disabled = true; });
+      const r = await encFetch("api/encargos/" + encodeURIComponent(e.id) + "/" + bt.id, cuerpo);
+      acc.querySelectorAll("button").forEach(x => { x.disabled = false; });
+      if (!r.ok) { err.textContent = r.error; return; }
+      pintarEncargo(m, r.datos);
+      if (ENC_RECARGAR && state.view === "encargos") ENC_RECARGAR();
+    });
+    acc.appendChild(b);
+  });
+  c.append(err, acc);
+}
+// punto2: el punto de estado de un agente, solo, para el modal.
+function punto2(actor) {
+  const ag = encAgentePorActor(actor);
+  if (!ag) return null;
+  const est = ENC_ESTADO_AGENTE[ag.estado] || ENC_ESTADO_AGENTE.nunca;
+  const w = el("span", "enc-estado-agente");
+  const p = el("span", "enc-punto enc-" + (ENC_ESTADO_AGENTE[ag.estado] ? ag.estado : "nunca")); p.setAttribute("aria-hidden", "true");
+  w.append(p, el("span", null, " " + est));
+  return w;
+}
+
+// ---- «para»: roles, «cualquiera» y los agentes del hall; texto libre si el hall no contestó ----
+// encControlPara arma el control; `valor()` devuelve el texto de «para» (o "").
+function encControlPara(cuerpo, id) {
+  const lab = el("label", "enc-lbl", "Para"); lab.htmlFor = id;
+  cuerpo.appendChild(lab);
+  const libre = el("input", "enc-input"); libre.id = id + "Libre"; libre.type = "text"; libre.maxLength = 200;
+  libre.placeholder = "token:nombre, rol:experto, rol:secretaria o cualquiera";
+  libre.setAttribute("aria-label", "Para (escribilo)");
+  if (!ENC_AGENTES) { libre.id = id; cuerpo.appendChild(libre); return { valor: () => libre.value.trim(), foco: libre, libre: true }; }
+  const sel = el("select", "enc-input"); sel.id = id;
+  const grupo = (t, ops) => {
+    const g = el("optgroup"); g.label = t;
+    ops.forEach(([v, tx]) => g.appendChild(Object.assign(el("option", null, tx), { value: v })));
+    sel.appendChild(g);
+  };
+  grupo("Quien sea", [["cualquiera", "Cualquiera"]]);
+  grupo("Roles", [["rol:experto", "Un experto"], ["rol:secretaria", "La secretaria"]]);
+  if (ENC_AGENTES.length) grupo("Agentes de la oficina", ENC_AGENTES.map(l => ["token:" + l.nombre, l.nombre]));
+  grupo("Otro", [["__otro", "Otro nombre…"]]);
+  libre.classList.add("hidden");
+  sel.addEventListener("change", () => { libre.classList.toggle("hidden", sel.value !== "__otro"); if (sel.value === "__otro") libre.focus(); });
+  cuerpo.append(sel, libre);
+  return { valor: () => (sel.value === "__otro" ? libre.value.trim() : sel.value), foco: sel, libre: false, otro: () => sel.value === "__otro" };
+}
+// ¿El nombre de «para» es de un agente que no está en la oficina? (sólo se puede saber si el hall contestó)
+function encParaDesconocido(para) {
+  if (!ENC_AGENTES || !para.startsWith("token:")) return false;
+  return !ENC_AGENTES.some(l => "token:" + l.nombre === para);
+}
+// encPedirPara: el modal de Reasignar. Resuelve con el «para» o null.
+function encPedirPara(id) {
+  return new Promise(resolve => {
+    let listo = false;
+    const fin = (v) => { if (listo) return; listo = true; resolve(v); };
+    encModal("Reasignar #" + id, (cuerpo, m) => {
+      cuerpo.appendChild(el("p", null, "Elegí a quién se lo pasás. Si ya lo tiene alguien, deja de ser suyo."));
+      const ctl = encControlPara(cuerpo, "encReasignarPara");
+      const err = el("div", "enc-error"); err.setAttribute("role", "alert"); cuerpo.appendChild(err);
+      const acc = el("div", "modal-acciones enc-acciones");
+      const no = el("button", "ghost", "Cancelar"); no.type = "button";
+      const si = el("button", null, "Reasignar"); si.type = "button";
+      acc.append(no, si); cuerpo.appendChild(acc);
+      no.addEventListener("click", m.cerrar);
+      si.addEventListener("click", () => {
+        const v = ctl.valor();
+        if (!v) { err.textContent = "Decí para quién es."; return; }
+        fin(v); m.cerrar();
+      });
+      m.alCerrar = () => fin(null);
+    });
+  });
+}
+
+// ---- Nuevo encargo ----
+function abrirNuevoEncargo(alCrear) {
+  encModal("Nuevo encargo", (cuerpo, m) => {
+    const campo = (etiqueta, nodo, id) => { const l = el("label", "enc-lbl", etiqueta); l.htmlFor = id; nodo.id = id; cuerpo.append(l, nodo); return nodo; };
+    const titulo = el("input", "enc-input"); titulo.type = "text"; titulo.maxLength = 120;
+    campo("Título", titulo, "encNuevoTitulo");
+    const pedido = el("textarea", "enc-texto"); pedido.rows = 6; pedido.maxLength = 20000;
+    campo("Pedido: qué hay que hacer y qué esperás recibir", pedido, "encNuevoPedido");
+    const proyecto = el("input", "enc-input"); proyecto.type = "text"; proyecto.maxLength = 200;
+    proyecto.setAttribute("list", "encProyectos");
+    const dl = el("datalist"); dl.id = "encProyectos";
+    [...$("#projsel").options].forEach(o => { if (o.value) dl.appendChild(Object.assign(el("option"), { value: o.value })); });
+    campo("Proyecto (si corresponde)", proyecto, "encNuevoProyecto"); cuerpo.appendChild(dl);
+    const para = encControlPara(cuerpo, "encNuevoPara");
+    const okLinea = el("label", "enc-check");
+    const ok = el("input"); ok.type = "checkbox";
+    okLinea.append(ok, el("span", null, " Que espere mi OK antes de empezar"));
+    cuerpo.appendChild(okLinea);
+    const err = el("div", "enc-error"); err.setAttribute("role", "alert"); cuerpo.appendChild(err);
+    const acc = el("div", "modal-acciones enc-acciones");
+    const no = el("button", "ghost", "Cancelar"); no.type = "button";
+    const si = el("button", null, "Crear el encargo"); si.type = "button";
+    acc.append(no, si); cuerpo.appendChild(acc);
+    no.addEventListener("click", m.cerrar);
+    let avisado = "";
+    si.addEventListener("click", async () => {
+      err.textContent = "";
+      const p = para.valor();
+      if (!titulo.value.trim()) { err.textContent = "Ponele un título."; titulo.focus(); return; }
+      if (!p) { err.textContent = "Decí para quién es el encargo."; return; }
+      if (encParaDesconocido(p) && avisado !== p) {
+        avisado = p;
+        err.textContent = "No hay ningún agente con ese nombre en esta oficina. Si lo escribiste bien, tocá «Crear el encargo» de nuevo: queda pedido hasta que alguien con ese nombre lo tome.";
+        return;
+      }
+      si.disabled = true;
+      const r = await encFetch("api/encargos", { titulo: titulo.value.trim(), pedido: pedido.value, para: p, proyecto: proyecto.value.trim(), necesita_ok: ok.checked });
+      si.disabled = false;
+      if (!r.ok) { err.textContent = r.error; return; }
+      m.cerrar();
+      if (alCrear) alCrear();
+      abrirEncargo(r.datos.id);
+    });
+  });
+}
+
+// El fragmento que trae el hall: #encargos?agente=token:<nombre>.
+function encLeerHash(consulta) {
+  const q = new URLSearchParams(consulta || "");
+  const ag = q.get("agente");
+  if (ag && /^(token|user):[^\s]{1,200}$/.test(ag)) { ENC_VISTA.agente = ag; ENC_VISTA.offset = 0; }
+}
+// ---------- fin de encargos ----------
+
 // ---------- boot ----------
 (async function () {
   initTheme(); initMenu(); initTabs(); initSettings();
   const me = await api("/auth/me").catch(() => ({ enabled: false, authenticated: true }));
+  state.me = me;
   if (me.enabled && !me.authenticated) {
     if (me.mode === "token") {
       showTokenGate(false);
