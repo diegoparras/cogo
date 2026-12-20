@@ -23,7 +23,7 @@ echo "Llave raíz (por si querés probar la API con curl -H 'Authorization: Bear
 echo
 
 exec docker run --rm $([ -t 0 ] && echo -it) --name cogo-hall-local \
-  -p "${PUERTO}:${PUERTO}" \
+  -p "127.0.0.1:${PUERTO}:${PUERTO}" \
   -v "${RAIZ}:/src:ro" -v cogo-gomod:/go/pkg/mod -v cogo-gobuild:/root/.cache/go-build \
   -e COGO_ADMINS=diego@example.com \
   -e COGO_MCP_TOKEN=raiz-de-prueba \

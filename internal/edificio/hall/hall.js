@@ -244,6 +244,7 @@
     const cabeza = h('tr');
     const cuerpo = h('tbody');
     const pie = h('div', { class: 'paginador' });
+    let caja = null; // la tabla armada: se usa para devolverle el foco al control que se tocó
 
     function filasVisibles() {
       let f = opc.filas;
@@ -271,7 +272,7 @@
         const activa = st.ord && st.ord.k === c.k;
         const th = h('th', { scope: 'col', 'aria-sort': activa ? (st.ord.dir === 'asc' ? 'ascending' : 'descending') : 'none' });
         th.append(h('button', {
-          type: 'button',
+          type: 'button', 'data-marca': 'orden-' + c.k,
           onclick: () => {
             st.ord = activa && st.ord.dir === 'asc' ? { k: c.k, dir: 'desc' } : { k: c.k, dir: 'asc' };
             st.pagina = 1; // al ordenar, vuelve a la primera
@@ -283,6 +284,9 @@
     }
 
     function pintar() {
+      // Cada vuelta rehace los botones de página, el selector y los encabezados: se anota cuál tenía el foco para devolvérselo.
+      const activo = document.activeElement;
+      const marca = caja && activo && caja.contains(activo) ? activo.dataset.marca : null;
       pintarCabeza();
       const pref = prefsPag(opc.id);
       const todas = filasVisibles();
@@ -299,11 +303,11 @@
       }
 
       const selector = h('select', {
-        'aria-label': 'Filas por página',
+        'aria-label': 'Filas por página', 'data-marca': 'filas',
         onchange: (ev) => { const p = prefsPag(opc.id); p.n = ev.target.value; guardarPag(opc.id, p); st.pagina = 1; pintar(); },
       }, [['10', '10'], ['25', '25'], ['50', '50'], ['todas', 'Todas'], ['custom', 'Personalizado']].map(([v, t]) => h('option', { value: v, selected: pref.n === v }, t)));
       const personal = pref.n === 'custom' ? h('input', {
-        type: 'number', min: '1', max: '1000', value: String(porPagina), 'aria-label': 'Cantidad de filas por página (de 1 a 1000)',
+        type: 'number', min: '1', max: '1000', 'data-marca': 'custom', value: String(porPagina), 'aria-label': 'Cantidad de filas por página (de 1 a 1000)',
         onchange: (ev) => {
           const p = prefsPag(opc.id); p.n = 'custom'; p.c = clamp(parseInt(ev.target.value, 10) || 25, 1, 1000);
           guardarPag(opc.id, p); st.pagina = 1; pintar();
@@ -311,15 +315,22 @@
       }) : null;
       const hasta = Math.min(desde + trozo.length, total);
       const rango = total ? `${desde + 1}–${hasta} de ${total}` : '0 de 0';
-      const paso = (texto, etiqueta, destino, apagado) => h('button', {
-        type: 'button', 'aria-label': etiqueta, disabled: apagado, onclick: () => { st.pagina = destino; pintar(); },
+      const paso = (texto, etiqueta, destino, apagado, marca) => h('button', {
+        type: 'button', 'aria-label': etiqueta, 'data-marca': marca, disabled: apagado, onclick: () => { st.pagina = destino; pintar(); },
       }, texto);
       pie.replaceChildren(...[
         h('label', null, 'Filas por página', selector), personal,
         h('span', { class: 'rango', 'aria-live': 'polite' }, rango),
         h('span', { class: 'pasos' },
-          paso('«', 'Primera página', 1, st.pagina <= 1), paso('‹', 'Página anterior', st.pagina - 1, st.pagina <= 1),
-          paso('›', 'Página siguiente', st.pagina + 1, st.pagina >= paginas), paso('»', 'Última página', paginas, st.pagina >= paginas))].filter(Boolean));
+          paso('«', 'Primera página', 1, st.pagina <= 1, 'prim'), paso('‹', 'Página anterior', st.pagina - 1, st.pagina <= 1, 'ant'),
+          paso('›', 'Página siguiente', st.pagina + 1, st.pagina >= paginas, 'sig'), paso('»', 'Última página', paginas, st.pagina >= paginas, 'ult'))].filter(Boolean));
+      if (marca && caja) {
+        const vecino = { sig: 'ant', ult: 'ant', ant: 'sig', prim: 'sig' }[marca];
+        let el = caja.querySelector(`[data-marca="${marca}"]`);
+        if (el && el.disabled && vecino) el = caja.querySelector(`[data-marca="${vecino}"]`); // llegó al borde: el foco sigue en el sentido contrario
+        if (!el || el.disabled) el = caja.querySelector('[data-marca="filas"]');
+        if (el) el.focus({ preventScroll: true });
+      }
     }
 
     const filtro = filtrable ? h('div', { class: 'tabla-filtro' },
@@ -328,7 +339,8 @@
         oninput: (ev) => { st.q = ev.target.value; st.pagina = 1; pintar(); }, // al filtrar, vuelve a la primera
       })) : null;
     pintar();
-    return h('div', { class: 'tabla-caja' }, filtro, h('div', { class: 'tabla-scroll' }, h('table', { class: 'tabla' }, h('thead', null, cabeza), cuerpo)), pie);
+    caja = h('div', { class: 'tabla-caja' }, filtro, h('div', { class: 'tabla-scroll' }, h('table', { class: 'tabla' }, h('thead', null, cabeza), cuerpo)), pie);
+    return caja;
   }
 
   // ---------- piezas de pantalla ----------
@@ -412,7 +424,7 @@
         h('div', { class: 'nro', 'aria-hidden': 'true' }, String(numero[o.id])),
         h('button', {
           type: 'button', class: 'oficina' + (o.tipo !== 'personal' ? ' compartida' : ''), 'data-foco': 'of-' + o.id,
-          'aria-pressed': String(o.id === E.id), onclick: () => elegir(o.id),
+          'aria-pressed': String(o.id === E.id), onclick: (ev) => elegir(o.id, ev.currentTarget.dataset.foco),
         },
         h('span', null, h('span', { class: 'titulo' }, o.nombre), sub), ventanas(o),
         h('span', { class: 'agentes' }, (o.titulares || []).map((t) => ag(t.nombre)), o.n_miembros > (o.titulares || []).length ? h('span', { class: 'chip' }, plural(o.n_miembros, 'persona', 'personas')) : null))));
@@ -434,14 +446,19 @@
   function vistaHall() {
     const { numero } = pisos();
     const lista = filtradas().sort((a, b) => numero[b.id] - numero[a.id]);
-    const directorio = h('ol', null, lista.map((o) => h('li', null, h('button', {
-      type: 'button', 'data-foco': 'dir-' + o.id, 'aria-pressed': String(o.id === E.id), onclick: () => elegir(o.id),
-    }, h('span', null, o.nombre), h('span', null, 'Piso ' + numero[o.id])))));
+    const filas = lista.map((o) => h('li', null, h('button', {
+      type: 'button', 'data-foco': 'dir-' + o.id, 'aria-pressed': String(o.id === E.id), onclick: (ev) => elegir(o.id, ev.currentTarget.dataset.foco),
+    }, h('span', null, o.nombre), h('span', null, 'Piso ' + numero[o.id]))));
+    // La portería está en la planta baja: quien administra entra a lo que revisó; el resto la ve en el directorio.
+    filas.push(h('li', null, E.yo.admin
+      ? h('button', { type: 'button', 'data-foco': 'dir-porteria', onclick: () => ir('auditoria') }, h('span', null, 'Portería'), h('span', null, 'PB'))
+      : h('div', { class: 'fija' }, h('span', null, 'Portería'), h('span', null, 'PB'))));
+    const directorio = h('ol', null, filas);
     const puertas = lista.map((o) => {
       const [luz, luzTxt] = luzDe(o);
       return h('button', {
         type: 'button', class: 'puerta' + (o.tipo !== 'personal' ? ' compartida' : ''), 'data-foco': 'puerta-' + o.id,
-        'aria-pressed': String(o.id === E.id), onclick: () => elegir(o.id),
+        'aria-pressed': String(o.id === E.id), onclick: (ev) => elegir(o.id, ev.currentTarget.dataset.foco),
       },
       h('span', { class: 'placa' }, h('b', null, o.nombre), h('small', null, `Piso ${numero[o.id]} · ${papelTexto(o.papel)}`)),
       h('span', { class: 'hoja' }, h('span', { class: 'dentro' }, (o.titulares || []).map((t) => ag(t.nombre)))),
@@ -615,12 +632,12 @@
     try { await fn(); await recargar(); if (ok) avisar(ok); } catch (e) { if (e.estado !== 401) avisar(e.message, 'mal'); }
   }
 
-  async function elegir(id) {
+  async function elegir(id, foco) {
     E.id = id; E.det = null; E.llaves = null; E.vinculos = null;
     for (const t of ['miembros', 'llaves', 'vinculos']) delete E.tablas[t]; // el filtro de una oficina no sigue en la otra
     ponerHash();
     await cargarDetalle();
-    pintar(`of-${id}`);
+    pintar(foco || `of-${id}`);
     const lado = $('#detalle');
     if (lado && window.matchMedia('(max-width: 1020px)').matches) { lado.scrollIntoView({ block: 'start' }); lado.focus({ preventScroll: true }); }
   }
@@ -683,7 +700,11 @@
   function irme() {
     const nombre = E.det.oficina.nombre;
     confirmar({
-      titulo: 'Irte de la oficina', texto: [`Vas a dejar la oficina «${nombre}». Las llaves que creaste ahí se revocan.`, 'Si sos la única titular y hay más gente, primero nombrá a otra titular.'],
+      titulo: 'Irte de la oficina',
+      texto: [`Vas a dejar la oficina «${nombre}». Las llaves que creaste ahí se revocan.`,
+        E.det.miembros.length <= 1
+          ? 'Sos la única persona de esta oficina: si te vas, la oficina se cierra. Sus notas se guardan 30 días y desde el hall la podés reabrir; pasado ese tiempo se borra para siempre.'
+          : 'Si sos la única titular y hay más gente, primero nombrá a otra titular.'],
       boton: 'Irme', peligro: true,
       fn: async () => { await api('POST', `oficinas/${E.id}/irse`, {}); E.id = null; E.det = null; ponerHash(); await recargar(); avisar(`Te fuiste de «${nombre}».`); },
     });
@@ -968,7 +989,7 @@
     const refrescar = bc('Actualizar', 'i-refrescar', 'cinta-actualizar', () => hacer(async () => {}, 'Actualizado.'));
     if (E.solapa === 'oficinas') {
       const vista = (k, texto, icono) => bc(texto, icono, 'cinta-' + k, () => { E.vista = k; try { localStorage.setItem('cogo.hall.vista', k); } catch (_) { /* nada */ } pintar('cinta-' + k); }, { 'aria-pressed': String(E.vista === k) });
-      const buscar = h('input', { type: 'search', placeholder: 'Buscar una oficina o una persona', 'aria-label': 'Buscar una oficina o una persona', value: E.buscar, oninput: (ev) => { E.buscar = ev.target.value; repintarVista(); } });
+      const buscar = h('input', { type: 'search', placeholder: 'Buscar oficina o persona', 'aria-label': 'Buscar una oficina o una persona', value: E.buscar, oninput: (ev) => { E.buscar = ev.target.value; repintarVista(); } });
       c.replaceChildren(
         grupo('Oficinas', bc('Abrir oficina', 'i-puerta-mas', 'cinta-abrir', abrirOficina, { class: 'bc primario' }), refrescar),
         grupo('Llaves', bc('Dar una llave', 'i-dar-llave', 'cinta-llave', () => darLlave(E.id), { disabled: !E.id })),

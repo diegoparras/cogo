@@ -771,3 +771,82 @@ func TestElHallYSusArchivos(t *testing.T) {
 		t.Errorf("otra ruta: %d", c)
 	}
 }
+
+// Proponer un vínculo no sirve para averiguar cómo se llama una oficina ajena: hasta que la otra punta acepta,
+// de ella se ve sólo la dirección que se escribió; y una que no existe da el mismo error en castellano.
+func TestVinculoNoDelataElNombreDeLaOtraOficinaHastaQueAcepta(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	e.agregar(t, "bea@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa Secreta de Ana", "")
+	taller := e.compartida(t, "bea@x.com", "Taller", "")
+	rec := e.api("POST", "oficinas/"+taller+"/vinculos", `{"hacia":"`+casa+`"}`, "bea@x.com")
+	quiero(t, rec, 201)
+	if strings.Contains(rec.Body.String(), "Secreta") {
+		t.Fatalf("la respuesta no puede traer el nombre de la otra oficina: %s", rec.Body.String())
+	}
+	rec = e.api("GET", "oficinas/"+taller+"/vinculos", "", "bea@x.com")
+	if strings.Contains(rec.Body.String(), "Secreta") {
+		t.Fatalf("la lista tampoco: %s", rec.Body.String())
+	}
+	// La otra punta sí ve quién se lo propone.
+	rec = e.api("GET", "oficinas/"+casa+"/vinculos", "", "ana@x.com")
+	if !strings.Contains(rec.Body.String(), "Taller") {
+		t.Fatalf("Ana ve de quién viene la propuesta: %s", rec.Body.String())
+	}
+	rec = e.api("POST", "oficinas/"+taller+"/vinculos", `{"hacia":"no-hay-tal"}`, "bea@x.com")
+	quiero(t, rec, 404)
+	if !strings.Contains(rec.Body.String(), "No encontramos") {
+		t.Fatalf("error en castellano: %s", rec.Body.String())
+	}
+}
+
+// Lo que hace la raíz queda anotado como de la raíz, después de que salió bien; lo que falla no deja renglón.
+func TestAuditoriaDeLaRaizSeAnotaDespuesDelExito(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	quiero(t, e.apiRaiz("POST", "personas", `{"correo":"no-es-correo"}`), 400)
+	quiero(t, e.apiRaiz("POST", "personas", `{"correo":"ana@x.com","nombre":"Ana"}`), 201)
+	quiero(t, e.apiRaiz("POST", "oficinas/diego/reintentar", `{}`), 200)
+	r, err := e.ed.Auditoria(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agregar, reintentar, malas int
+	for _, x := range r {
+		switch x.Que {
+		case "hall.raiz.persona.agregar":
+			agregar++
+			if !strings.HasPrefix(x.Quien, "raíz (como ") || x.A != "ana@x.com" {
+				t.Errorf("tiene que leerse que fue la raíz: %+v", x)
+			}
+		case "hall.raiz.reintentar":
+			reintentar++
+		}
+		if strings.Contains(x.A, "no-es-correo") {
+			malas++
+		}
+	}
+	if agregar != 1 || reintentar != 1 || malas != 0 {
+		t.Fatalf("renglones de la raíz: agregar=%d reintentar=%d de lo fallido=%d (%+v)", agregar, reintentar, malas, r)
+	}
+}
+
+// El tope de pedidos por IP también le contesta al hall en JSON y en castellano.
+func TestLimiteDelHallContestaEnJSON(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	var rec *httptest.ResponseRecorder
+	for i := 0; i < 200; i++ {
+		rec = e.api("GET", "yo", "", "diego@x.com")
+		if rec.Code == http.StatusTooManyRequests {
+			break
+		}
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatal("tenía que llegar al tope")
+	}
+	var b struct{ Error string }
+	decodificar(t, rec, &b)
+	if !strings.Contains(b.Error, "muchos pedidos") || !strings.Contains(rec.Header().Get("Content-Type"), "json") {
+		t.Fatalf("esperaba JSON en castellano: %q %s", rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}

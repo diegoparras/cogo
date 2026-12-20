@@ -257,6 +257,25 @@ button.con-icono svg.ic { width: 16px; height: 16px; }
 .entrada-caja a.boton { display: inline-block; background: var(--accent); color: var(--on-accent); padding: 10px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; }
 .entrada-caja a.boton:hover { background: var(--accent-2); }
 
+/* ---------- Ajustes de acabado ---------- */
+/* Dentro de un botón los span son en línea: en las puertas hay que armarlos como bloques. */
+.puerta > span { display: block; }
+.puerta .pie-p { display: flex; }
+.puerta .dentro { display: flex; }
+.puerta .placa { display: block; }
+.puerta .luces { display: inline-flex; }
+.puerta .ventanas span { display: block; }
+.puerta.nueva > span { display: grid; justify-items: center; gap: 6px; }
+.letrero li .fija { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 7px 8px; font-size: 15px; font-weight: 600; letter-spacing: .4px; }
+.letrero li .fija span:last-child { color: #c9bfd0; font-weight: 500; }
+/* El nombre de quien entró no tapa las solapas: éstas se desplazan y el nombre se achica. */
+.marca { flex: none; }
+.solapas { flex: 1 1 0; min-width: 0; }
+.quien { flex: none; }
+.quien .nombre-quien { max-width: 14ch; }
+.buscar { min-width: 250px; }
+.buscar input { text-overflow: ellipsis; }
+
 /* ---------- Vista angosta ---------- */
 @media (max-width: 1020px) {
   .dos-columnas { grid-template-columns: 1fr; min-height: 0; }

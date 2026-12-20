@@ -103,6 +103,10 @@ func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	esHall := path == "/edificio/api" || strings.HasPrefix(path, "/edificio/api/")
 
 	if (esMCP || esAPI || esHall) && !p.porIP.allow(clientIP(r), time.Now()) {
+		if esHall {
+			hallError(w, http.StatusTooManyRequests, "Hiciste muchos pedidos seguidos. Esperá un minuto y probá de nuevo.")
+			return
+		}
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}

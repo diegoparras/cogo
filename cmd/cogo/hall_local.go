@@ -7,7 +7,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -30,7 +32,7 @@ func prepararLocal(ed *edificio.Edificio, enc *edificio.Encargado, rutas http.Ha
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>Entrada de prueba</title><h1>Entrada de prueba (sin Lockatus)</h1><ul>`)
 		for _, p := range ed.Personas() {
-			fmt.Fprintf(w, `<li><a href="/auth/login?correo=%s">%s</a></li>`, p.Correo, p.Nombre+" ("+p.Correo+")")
+			fmt.Fprintf(w, `<li><a href="/auth/login?correo=%s">%s</a></li>`, url.QueryEscape(p.Correo), html.EscapeString(p.Nombre+" ("+p.Correo+")"))
 		}
 		fmt.Fprint(w, `</ul>`)
 	})

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -598,8 +599,9 @@ func (h *hallAPI) accion(w http.ResponseWriter, r *http.Request, a actor, id, qu
 }
 
 // actuarComo devuelve el correo con el que se hace algo que el paquete reserva a una persona: el propio, o, si
-// llama la raíz, el del primer administrador (y queda anotado que fue la raíz).
-func (h *hallAPI) actuarComo(a actor, que, sobre string) string {
+// llama la raíz, el del primer administrador. El paquete deja su renglón firmado por esa persona; que fue la raíz
+// se anota aparte, con anotarRaiz, y sólo cuando la acción salió bien.
+func (h *hallAPI) actuarComo(a actor) string {
 	if !a.raiz {
 		return a.correo
 	}
@@ -607,8 +609,14 @@ func (h *hallAPI) actuarComo(a actor, que, sobre string) string {
 	if len(admins) == 0 {
 		return ""
 	}
-	h.p.Edificio.Registrar("root", "hall.raiz."+que, "", sobre)
 	return admins[0]
+}
+
+// anotarRaiz deja en la auditoría, después de una acción lograda, que la hizo la llave raíz (y como quién).
+func (h *hallAPI) anotarRaiz(a actor, como, que, oficina, sobre string) {
+	if a.raiz {
+		h.p.Edificio.Registrar("raíz (como "+como+")", "hall.raiz."+que, oficina, sobre)
+	}
 }
 
 // encendido atiende «siempre prendida» y «volver a intentar»: los puede una titular, quien administra y la raíz.
@@ -630,6 +638,7 @@ func (h *hallAPI) encendido(w http.ResponseWriter, r *http.Request, a actor, id,
 	}
 	if que == "reintentar" {
 		h.p.Encargado.Reintentar(id)
+		h.anotarRaiz(a, "", "reintentar", id, "")
 		hallJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
@@ -639,11 +648,12 @@ func (h *hallAPI) encendido(w http.ResponseWriter, r *http.Request, a actor, id,
 	if !leer(w, r, &b) {
 		return
 	}
-	como := h.actuarComo(a, "siempre-prendida", id)
+	como := h.actuarComo(a)
 	if err := ed.MarcarSiemprePrendida(como, id, b.Si); err != nil {
 		hallFallo(w, err)
 		return
 	}
+	h.anotarRaiz(a, como, "siempre-prendida", id, fmt.Sprint(b.Si))
 	o, _ = ed.Oficina(id)
 	h.p.Encargado.Actualizar(o)
 	if b.Si {
@@ -773,6 +783,11 @@ func (h *hallAPI) vinculos(w http.ResponseWriter, r *http.Request, a actor, id s
 			return
 		}
 		v, err := h.p.Edificio.ProponerVinculo(a.correo, id, strings.TrimSpace(b.Hacia))
+		if errors.Is(err, edificio.ErrNoExiste) {
+			// Una oficina que no existe, una cerrada y una que no se puede nombrar dan la misma respuesta.
+			hallError(w, http.StatusNotFound, "No encontramos una oficina con esa dirección.")
+			return
+		}
 		if err != nil {
 			hallFallo(w, err)
 			return
@@ -795,7 +810,13 @@ func (h *hallAPI) vistaVinculo(v edificio.Vinculo, desde string, titular bool, q
 		otra = v.B
 	}
 	vivo := v.Estado == edificio.VinculoPropuesto || v.Estado == edificio.VinculoActivo
-	return map[string]any{"id": v.ID, "otra": h.refOficina(otra), "estado": v.Estado, "lo_propuse_yo_aca": v.A == desde,
+	ref := h.refOficina(otra)
+	if v.A == desde && v.Estado == edificio.VinculoPropuesto {
+		// Mientras la otra punta no acepta, de ella se ve sólo la dirección que se escribió: así proponer un vínculo
+		// no sirve para averiguar cómo se llama una oficina ajena.
+		ref = oficinaRef{ID: otra, Nombre: otra}
+	}
+	return map[string]any{"id": v.ID, "otra": ref, "estado": v.Estado, "lo_propuse_yo_aca": v.A == desde,
 		"propuesto_por": quien(v.PropuestoPor), "respondido_por": v.RespondidoPor, "el": v.El,
 		"puede_responder": titular && v.Estado == edificio.VinculoPropuesto && v.B == desde,
 		"puede_cortar":    titular && vivo}
@@ -850,20 +871,22 @@ func (h *hallAPI) personas(w http.ResponseWriter, r *http.Request, a actor, part
 		if !leer(w, r, &b) {
 			return
 		}
-		como := h.actuarComo(a, "persona.agregar", edificio.Normalizar(b.Correo))
+		como := h.actuarComo(a)
 		p, err := ed.AgregarPersona(como, b.Correo, b.Nombre)
 		if err != nil {
 			hallFallo(w, err)
 			return
 		}
+		h.anotarRaiz(a, como, "persona.agregar", "", p.Correo)
 		hallJSON(w, http.StatusCreated, map[string]any{"correo": p.Correo, "nombre": p.Nombre, "alta": p.Alta, "oficina": p.Oficina})
 	case len(partes) == 1 && r.Method == http.MethodDelete:
 		correo := edificio.Normalizar(partes[0])
-		como := h.actuarComo(a, "persona.sacar", correo)
+		como := h.actuarComo(a)
 		if err := ed.SacarPersona(como, correo); err != nil {
 			hallFallo(w, err)
 			return
 		}
+		h.anotarRaiz(a, como, "persona.sacar", "", correo)
 		hallJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case len(partes) == 0:
 		metodoEs(w, r, http.MethodGet, http.MethodPost)
