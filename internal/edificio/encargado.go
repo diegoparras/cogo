@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"log"
 	"os"
 	"strconv"
 	"sync"
@@ -25,8 +26,9 @@ type Arrancador interface {
 }
 
 var (
-	ErrLleno        = errors.New("Hay demasiadas oficinas trabajando a la vez. Probá de nuevo en unos segundos.")
-	ErrConProblemas = errors.New("Esta oficina se cayó varias veces seguidas y está con problemas. Una titular puede volver a intentar desde el hall.")
+	ErrLleno           = errors.New("Hay demasiadas oficinas trabajando a la vez. Probá de nuevo en unos segundos.")
+	ErrEdificioCerrado = errors.New("El edificio se está apagando. Probá de nuevo en un rato.")
+	ErrConProblemas    = errors.New("Esta oficina se cayó varias veces seguidas y está con problemas. Una titular puede volver a intentar desde el hall.")
 )
 
 const (
@@ -70,8 +72,12 @@ type Encargado struct {
 	arr Arrancador
 	opt OpcionesEncargado
 
-	mu  sync.Mutex
-	ofs map[string]*estado
+	mu      sync.Mutex
+	ofs     map[string]*estado
+	cerrado bool // ApagarTodas: ya no se prende nada
+
+	// topeTermino es lo que se espera a que un proceso termine de verdad después de Apagar.
+	topeTermino time.Duration
 }
 
 func NuevoEncargado(a Arrancador, o OpcionesEncargado) *Encargado {
@@ -94,7 +100,7 @@ func NuevoEncargado(a Arrancador, o OpcionesEncargado) *Encargado {
 	if o.Ahora == nil {
 		o.Ahora = time.Now
 	}
-	return &Encargado{arr: a, opt: o, ofs: map[string]*estado{}}
+	return &Encargado{arr: a, opt: o, ofs: map[string]*estado{}, topeTermino: o.Gracia + 5*time.Second}
 }
 
 func secretoNuevo() (string, error) {
@@ -152,9 +158,28 @@ func (st *estado) tomar() (Proceso, chan struct{}) {
 }
 
 // apagarTomado apaga el proceso que se sacó con tomar y avisa a los que esperaban. Sin el candado.
+// No avisa que terminó hasta que el proceso terminó de verdad: si no, dos procesos podrían compartir carpeta.
+// Si al vencer el tope sigue vivo, la oficina queda con problemas hasta Reintentar.
 func (e *Encargado) apagarTomado(st *estado, p Proceso, ch chan struct{}) {
-	_ = p.Apagar(e.opt.Gracia)
 	e.mu.Lock()
+	id := st.o.ID
+	e.mu.Unlock()
+	if err := p.Apagar(e.opt.Gracia); err != nil {
+		log.Printf("edificio: no se pudo apagar la oficina %s: %v", id, err)
+	}
+	vivo := false
+	espera := time.NewTimer(e.topeTermino)
+	select {
+	case <-p.Termino():
+	case <-espera.C:
+		vivo = true
+	}
+	espera.Stop()
+	e.mu.Lock()
+	if vivo {
+		st.problemas = true
+		log.Printf("edificio: la oficina %s sigue viva después de apagarla", id)
+	}
 	st.apagando = nil
 	e.mu.Unlock()
 	close(ch)
@@ -168,6 +193,10 @@ func (e *Encargado) Usar(ctx context.Context, o Oficina) (direccion, secreto str
 			return "", "", nil, err
 		}
 		e.mu.Lock()
+		if e.cerrado {
+			e.mu.Unlock()
+			return "", "", nil, ErrEdificioCerrado
+		}
 		st := e.estadoDe(o)
 		e.verCaida(st)
 		if st.problemas {
@@ -348,38 +377,52 @@ func (e *Encargado) Revisar() {
 	wg.Wait()
 }
 
-// Apagar apaga la oficina aunque tenga pedidos en curso (los cierra el aviso del proceso).
+// Apagar apaga la oficina aunque tenga pedidos en curso (los cierra el aviso del proceso). Si se está prendiendo,
+// espera a que termine y la apaga; si se está apagando, espera a que termine. Vuelve con el proceso ya terminado.
 func (e *Encargado) Apagar(id string) {
-	e.mu.Lock()
-	st := e.ofs[id]
-	if st == nil {
+	for {
+		e.mu.Lock()
+		st := e.ofs[id]
+		if st == nil {
+			e.mu.Unlock()
+			return
+		}
+		e.verCaida(st)
+		var espera <-chan struct{}
+		switch {
+		case st.prendiendo != nil:
+			espera = st.prendiendo.hecho
+		case st.apagando != nil:
+			espera = st.apagando
+		case st.proc != nil:
+			p, ch := st.tomar()
+			e.mu.Unlock()
+			e.apagarTomado(st, p, ch)
+			return
+		default:
+			e.mu.Unlock()
+			return
+		}
 		e.mu.Unlock()
-		return
+		<-espera
 	}
-	e.verCaida(st)
-	if st.proc == nil {
-		e.mu.Unlock()
-		return
-	}
-	p, ch := st.tomar()
-	e.mu.Unlock()
-	e.apagarTomado(st, p, ch)
 }
 
-// ApagarTodas apaga todas, a la vez, con el mismo aviso y la misma espera. Es lo que se hace al apagar el edificio.
+// ApagarTodas cierra el edificio: desde ahí Usar da ErrEdificioCerrado, y apaga todas, a la vez, con el mismo aviso
+// y la misma espera. Vuelve con todos los procesos terminados.
 func (e *Encargado) ApagarTodas() {
 	e.mu.Lock()
-	var wg sync.WaitGroup
-	for _, st := range e.ofs {
-		e.verCaida(st)
-		if st.proc == nil {
-			continue
-		}
-		p, ch := st.tomar()
-		wg.Add(1)
-		go func() { defer wg.Done(); e.apagarTomado(st, p, ch) }()
+	e.cerrado = true
+	ids := make([]string, 0, len(e.ofs))
+	for id := range e.ofs {
+		ids = append(ids, id)
 	}
 	e.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() { defer wg.Done(); e.Apagar(id) }()
+	}
 	wg.Wait()
 }
 

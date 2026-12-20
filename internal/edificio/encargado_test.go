@@ -19,6 +19,7 @@ type procFalso struct {
 	una     sync.Once
 	apagado atomic.Bool
 	listo   func(ctx context.Context) error
+	cierra  chan struct{} // si no es nil, tras Apagar el proceso sólo termina cuando se cierra
 }
 
 func (p *procFalso) Direccion() string { return p.dir }
@@ -28,9 +29,17 @@ func (p *procFalso) Listo(ctx context.Context) error {
 	}
 	return nil
 }
-func (p *procFalso) Apagar(time.Duration) error { p.apagado.Store(true); p.caer(); return nil }
-func (p *procFalso) Termino() <-chan struct{}   { return p.termino }
-func (p *procFalso) caer()                      { p.una.Do(func() { close(p.termino) }) }
+func (p *procFalso) Apagar(time.Duration) error {
+	p.apagado.Store(true)
+	if p.cierra != nil {
+		go func() { <-p.cierra; p.caer() }()
+		return nil
+	}
+	p.caer()
+	return nil
+}
+func (p *procFalso) Termino() <-chan struct{} { return p.termino }
+func (p *procFalso) caer()                    { p.una.Do(func() { close(p.termino) }) }
 
 // arrancadorFalso cuenta arranques y guarda los procesos que armó.
 type arrancadorFalso struct {
@@ -40,6 +49,7 @@ type arrancadorFalso struct {
 	falla    error
 	demora   chan struct{} // si no es nil, Arrancar espera a que se cierre
 	listo    func(ctx context.Context) error
+	cierra   chan struct{} // se le pasa a cada proceso (ver procFalso.cierra)
 	entraron atomic.Int32
 }
 
@@ -54,7 +64,7 @@ func (a *arrancadorFalso) Arrancar(o Oficina, secreto string) (Proceso, error) {
 		return nil, a.falla
 	}
 	a.n++
-	p := &procFalso{dir: "127.0.0.1:1", secreto: secreto, termino: make(chan struct{}), listo: a.listo}
+	p := &procFalso{dir: "127.0.0.1:1", secreto: secreto, termino: make(chan struct{}), listo: a.listo, cierra: a.cierra}
 	if a.procs == nil {
 		a.procs = map[string][]*procFalso{}
 	}
@@ -81,6 +91,26 @@ func (r *relojFalso) Sumar(d time.Duration) {
 	r.mu.Lock()
 	r.t = r.t.Add(d)
 	r.mu.Unlock()
+}
+
+// esperarEnUso espera (con tope) a que n pedidos estén sumados a la oficina: así se sabe que los demás ya esperan
+// el arranque en curso.
+func esperarEnUso(t *testing.T, e *Encargado, id string, n int) {
+	t.Helper()
+	limite := time.Now().Add(5 * time.Second)
+	for {
+		e.mu.Lock()
+		st := e.ofs[id]
+		llegaron := st != nil && st.enUso >= n
+		e.mu.Unlock()
+		if llegaron {
+			return
+		}
+		if time.Now().After(limite) {
+			t.Fatalf("no llegaron %d pedidos a esperar", n)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func nuevoReloj() *relojFalso { return &relojFalso{t: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)} }
@@ -110,10 +140,7 @@ func TestUsarPrendeUnaVez(t *testing.T) {
 		}()
 	}
 	// Dejo que alguno entre a esperar y suelto el arranque.
-	for a.entraron.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond)
+	esperarEnUso(t, e, "ana", 10)
 	close(a.demora)
 	wg.Wait()
 	if a.entraron.Load() != 1 || a.arranques() != 1 {
@@ -140,12 +167,12 @@ func TestSiFallaElArranqueTodosRecibenElError(t *testing.T) {
 			}
 		}()
 	}
-	for a.entraron.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond)
+	esperarEnUso(t, e, "ana", 6)
 	close(a.demora)
 	wg.Wait()
+	if a.entraron.Load() != 1 {
+		t.Fatalf("Arrancar se llamó %d veces, quería 1", a.entraron.Load())
+	}
 	if fallaron.Load() != 6 {
 		t.Fatalf("fallaron %d de 6", fallaron.Load())
 	}
@@ -519,4 +546,116 @@ func tiene(env []string, clave string) bool {
 		}
 	}
 	return false
+}
+
+func TestApagarDuranteUnArranqueDejaLaOficinaApagada(t *testing.T) {
+	a := &arrancadorFalso{demora: make(chan struct{})}
+	e := encargadoDePrueba(a, nuevoReloj(), 5)
+	usado := make(chan struct{})
+	go func() {
+		defer close(usado)
+		if _, _, s, err := e.Usar(context.Background(), of("ana")); err == nil {
+			s()
+		}
+	}()
+	esperarEnUso(t, e, "ana", 1)
+	apagada := make(chan struct{})
+	go func() { e.Apagar("ana"); close(apagada) }()
+	select {
+	case <-apagada:
+		t.Fatal("Apagar no puede volver mientras se está prendiendo")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(a.demora)
+	<-usado
+	<-apagada
+	if p, _ := e.Estado("ana"); p || !a.ultimo("ana").apagado.Load() {
+		t.Fatal("la oficina tiene que quedar apagada")
+	}
+}
+
+func TestApagarTodasEsperaALaQueSeEstabaApagando(t *testing.T) {
+	a := &arrancadorFalso{cierra: make(chan struct{})}
+	r := nuevoReloj()
+	e := encargadoDePrueba(a, r, 5)
+	_, _, s, _ := e.Usar(context.Background(), of("ana"))
+	s()
+	r.Sumar(20 * time.Minute)
+	go e.Revisar() // la empieza a apagar: el proceso tarda en terminar
+	for !a.ultimo("ana").apagado.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	terminada := make(chan struct{})
+	go func() { e.ApagarTodas(); close(terminada) }()
+	select {
+	case <-terminada:
+		t.Fatal("ApagarTodas no puede volver con un proceso todavía vivo")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(a.cierra)
+	<-terminada
+}
+
+func TestUsarDespuesDeApagarTodasDaError(t *testing.T) {
+	a := &arrancadorFalso{}
+	e := encargadoDePrueba(a, nuevoReloj(), 5)
+	_, _, s, _ := e.Usar(context.Background(), of("ana"))
+	s()
+	e.ApagarTodas()
+	if _, _, _, err := e.Usar(context.Background(), of("ana")); !errors.Is(err, ErrEdificioCerrado) {
+		t.Fatalf("quería ErrEdificioCerrado, vino %v", err)
+	}
+	if _, _, _, err := e.Usar(context.Background(), of("nueva")); !errors.Is(err, ErrEdificioCerrado) {
+		t.Fatalf("quería ErrEdificioCerrado, vino %v", err)
+	}
+	if a.arranques() != 1 {
+		t.Fatalf("arranques: %d", a.arranques())
+	}
+}
+
+func TestNoSePrendeDeNuevoHastaQueElViejoTermina(t *testing.T) {
+	a := &arrancadorFalso{cierra: make(chan struct{})}
+	e := encargadoDePrueba(a, nuevoReloj(), 5)
+	_, _, s, _ := e.Usar(context.Background(), of("ana"))
+	s()
+	go e.Apagar("ana")
+	for !a.ultimo("ana").apagado.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	hecho := make(chan error, 1)
+	go func() {
+		_, _, s, err := e.Usar(context.Background(), of("ana"))
+		if err == nil {
+			s()
+		}
+		hecho <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+	if a.arranques() != 1 {
+		t.Fatal("no se puede arrancar otro mientras el viejo no terminó")
+	}
+	close(a.cierra)
+	if err := <-hecho; err != nil {
+		t.Fatal(err)
+	}
+	if a.arranques() != 2 {
+		t.Fatalf("arranques: %d", a.arranques())
+	}
+}
+
+func TestSiElViejoNoTerminaLaOficinaQuedaConProblemas(t *testing.T) {
+	a := &arrancadorFalso{cierra: make(chan struct{})} // nunca se cierra: el proceso no muere
+	e := encargadoDePrueba(a, nuevoReloj(), 5)
+	e.topeTermino = 30 * time.Millisecond
+	_, _, s, _ := e.Usar(context.Background(), of("ana"))
+	s()
+	e.Apagar("ana")
+	if _, malas := e.Estado("ana"); !malas {
+		t.Fatal("tendría que quedar con problemas")
+	}
+	if _, _, _, err := e.Usar(context.Background(), of("ana")); !errors.Is(err, ErrConProblemas) {
+		t.Fatalf("quería ErrConProblemas, vino %v", err)
+	}
+	e.Reintentar("ana")
+	close(a.cierra)
 }
