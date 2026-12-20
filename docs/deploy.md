@@ -677,7 +677,7 @@ portería; no guarda ni una nota ni un pedido, sólo el nombre del programa y de
 con su propio nombre. Así se ve quién es quién y se puede revocar uno sin cortar a los demás. Al crearla se elige:
 
 - **Rol:** `secretaria`, `experto` o ninguno. La secretaria pide trabajo; el experto lo hace. El rol lo ponen y lo
-  cambian quienes son titulares; un miembro crea llaves sin rol.
+  cambian quienes son titulares; un miembro crea llaves sin rol y de afuera.
 - **De afuera:** marca a un agente que no es de quien creó la llave (un servicio de otra gente, un agente que no
   controlás). La llave nace **de afuera** si no decís nada: lo «de la casa» se elige a propósito.
 
@@ -690,9 +690,7 @@ oficina para las personas). Reglas simples:
 - Aprobar, rechazar, liberar y reasignar son **cosas de personas**, desde la pantalla Encargos; los agentes no pueden.
 - **La llave raíz (`COGO_MCP_TOKEN`) no usa encargos**: no es un agente. Para usarlos, creá una llave por agente.
 
-**Si ya tenías llaves (de antes de la 0.4.0).** Quedan **sin rol**: siguen entrando y trabajando igual con las notas,
-pero lo que pidan con `encargo` **espera el OK de una persona titular hasta que la marques** con un rol (y de la casa o
-de afuera) desde el hall. No hay que hacer nada para que sigan andando.
+**Si ya tenías llaves (de antes de la 0.4.0).** Quedan **sin rol y de la casa**: siguen entrando y trabajando igual con las notas. Lo que pidan con `encargo` espera el OK de una titular. Si la marcás **experta**, como ya es de la casa, lo que pida sale directo: si no es un agente tuyo, marcala también **de afuera**. Si la marcás **secretaria**, sigue esperando el OK. No hay que hacer nada para que sigan andando.
 
 ### Ver el hall en local, sin Lockatus
 

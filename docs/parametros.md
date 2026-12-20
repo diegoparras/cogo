@@ -244,7 +244,7 @@ que este vault existe y cuánto se escribió en él.
 | `encargos.tope_vueltas` | 3 (1–20) | cuántas veces se devuelve un encargo entregado antes de pedir el OK del titular |
 | `encargos.tope_profundidad` | 2 (0–10) | hasta qué nivel un agente arma encargos a partir de otro; el que pasa el tope nace esperando OK |
 | `encargos.tope_abiertos` | 10 (1–200) | encargos sin terminar que puede tener pedidos un mismo agente; las personas no tienen tope |
-| `encargos.ok_de_secretarias` | encendido | lo que pide una secretaria, o un experto de afuera, espera el OK del titular. **Apagarlo afloja el sistema.** |
+| `encargos.ok_de_secretarias` | encendido | lo que pide una secretaria, un agente con llave sin rol o un experto de afuera, espera el OK del titular. **Apagarlo afloja el sistema.** |
 
 Son los frenos contra el desborde: dos agentes que se devuelven el trabajo para
 siempre, o uno que reparte pedidos que a su vez reparten pedidos. Ninguno

@@ -79,8 +79,7 @@ protege cada pieza.
 - **La portería sólo guarda datos de uso de los agentes:** el programa, la última herramienta y la hora. Nunca el
   contenido de un pedido ni de una nota.
 - **El OK de los encargos falla cerrado.** Lo que pide una secretaria, un agente sin rol o un experto de afuera espera a
-  una persona titular. Si el texto de un encargo no se puede limpiar de secretos, el encargo no se guarda. Los topes
-  (vueltas, profundidad, abiertos) también mandan el encargo a esperar el OK.
+  una persona titular. Si el texto de un encargo no se puede limpiar de secretos, el encargo no se guarda. Pasar el tope de vueltas o de profundidad manda el encargo a esperar el OK; pasar el de abiertos lo rechaza.
 - **Nada de los encargos se administra por MCP.** Aprobar, rechazar, liberar y reasignar existen sólo en la API de las
   personas (`/o/<id>/api/encargos`), con sesión; una llave ahí da 403. Lo que escribe un agente en un encargo es un
   pedido de otro agente, no una instrucción de la persona, y no autoriza nada.
