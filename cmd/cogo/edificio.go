@@ -124,7 +124,15 @@ func migrarAlEdificio(ed *edificio.Edificio, admins []string) error {
 	if vault == "" {
 		vault = "/vault"
 	}
-	if info, err := os.Stat(vault); err != nil || !info.IsDir() {
+	info, err := os.Stat(vault)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		log.Printf("edificio: no hay carpeta de vault en %s: no se migra nada (COGO_VAULT)", vault)
+		return nil
+	case err != nil:
+		return fmt.Errorf("no se pudo mirar la carpeta del vault %s: %w", vault, err)
+	case !info.IsDir():
+		log.Printf("edificio: %s no es una carpeta: no se migra nada (COGO_VAULT)", vault)
 		return nil
 	}
 	dueno := edificio.Normalizar(os.Getenv("COGO_DUENO_DEL_VAULT"))
@@ -137,6 +145,8 @@ func migrarAlEdificio(ed *edificio.Edificio, admins []string) error {
 	}
 	if hecho {
 		log.Printf("edificio: el vault %s pasó a ser la oficina de %s", vault, dueno)
+	} else {
+		log.Printf("edificio: el vault %s ya estaba migrado: no se toca nada", vault)
 	}
 	return nil
 }

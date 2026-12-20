@@ -62,6 +62,10 @@ func TestMigrarCopiaLlaves(t *testing.T) {
 			t.Errorf("%s: %+v", c.secreto, l)
 		}
 	}
+	aud, _ := os.ReadFile(filepath.Join(e.Dir(), "auditoria.jsonl"))
+	if !strings.Contains(string(aud), "desde tk_2 renombrada: a -") || !strings.Contains(string(aud), "a (2)") || !strings.Contains(string(aud), "desde tk_1") {
+		t.Fatalf("la auditoría no anota origen y renombre:\n%s", aud)
+	}
 	if len(e.LlavesDe("diego")) != 3 {
 		t.Fatalf("llaves: %+v", e.LlavesDe("diego"))
 	}
@@ -260,5 +264,80 @@ func TestMigrarFallaAMitadNoDejaNada(t *testing.T) {
 	}
 	if hecho, err := e.Migrar(v, "diego@x.com"); err != nil || !hecho {
 		t.Fatalf("reintento: %v %v", hecho, err)
+	}
+}
+
+func TestMigrarSeCompletaDespuesDeUnCorte(t *testing.T) {
+	e, _, dir := nuevo(t, "diego@x.com", "ana@x.com")
+	v := vaultConTokens(t, tresTokens())
+	if _, err := e.Migrar(v, "diego@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	// Una llave ya revocada no tiene que resucitar.
+	if err := e.RevocarLlave("diego@x.com", e.LlavesDe("diego")[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	// Corte en seco: quedaron oficinas.json y nada de lo demás, y no está la marca.
+	for _, n := range []string{"llaves.json", "personas.json", "migrado.json"} {
+		if err := os.Remove(filepath.Join(dir, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e2, err := Abrir(Opciones{Dir: dir, Admins: []string{"diego@x.com", "ana@x.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hecho, err := e2.Migrar(v, "diego@x.com"); err != nil || !hecho {
+		t.Fatalf("completar: %v %v", hecho, err)
+	}
+	if n := len(e2.LlavesDe("diego")); n != 3 {
+		t.Fatalf("llaves: %d", n)
+	}
+	for _, l := range e2.LlavesDe("diego") {
+		if strings.Contains(l.Nombre, "(3)") || strings.Count(l.Nombre, "(") > 1 {
+			t.Fatalf("nombre de más: %q", l.Nombre)
+		}
+	}
+	if len(e2.Personas()) != 2 || len(e2.Oficinas()) != 2 {
+		t.Fatalf("personas %+v oficinas %+v", e2.Personas(), e2.Oficinas())
+	}
+	if p := e2.Personas(); p[0].Oficina != "diego" && p[1].Oficina != "diego" {
+		t.Fatalf("diego sin su oficina: %+v", p)
+	}
+	foto, _ := os.ReadFile(filepath.Join(dir, "llaves.json"))
+	if hecho, err := e2.Migrar(v, "diego@x.com"); err != nil || hecho {
+		t.Fatalf("segunda pasada: %v %v", hecho, err)
+	}
+	if d, _ := os.ReadFile(filepath.Join(dir, "llaves.json")); !bytes.Equal(foto, d) {
+		t.Fatal("la segunda pasada cambió las llaves")
+	}
+}
+
+func TestMigrarCorteSinOficinaDeLaRaizFalla(t *testing.T) {
+	e, _, dir := nuevo(t)
+	persona(t, e, "ana@x.com") // el edificio ya tiene cosas, sin marca y sin oficina de la raíz
+	_ = dir
+	if hecho, err := e.Migrar(t.TempDir(), "diego@x.com"); err == nil || hecho {
+		t.Fatalf("tenía que fallar: %v %v", hecho, err)
+	}
+}
+
+func TestMigrarConMarcaNoMigraAunqueEsteVacio(t *testing.T) {
+	e, _, dir := nuevo(t)
+	if err := os.WriteFile(filepath.Join(dir, "migrado.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if hecho, err := e.Migrar(t.TempDir(), "diego@x.com"); err != nil || hecho {
+		t.Fatalf("%v %v", hecho, err)
+	}
+	if len(e.Oficinas()) != 0 {
+		t.Fatal("migró con la marca puesta")
+	}
+}
+
+func TestMigrarDuenoSinArroba(t *testing.T) {
+	e, _, _ := nuevo(t, "diego")
+	if _, err := e.Migrar(t.TempDir(), "diego"); err == nil || !strings.Contains(err.Error(), "correo") {
+		t.Fatalf("err: %v", err)
 	}
 }

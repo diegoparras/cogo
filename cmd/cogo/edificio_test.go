@@ -81,3 +81,15 @@ func TestMigrarAlEdificioTokensRotosNoArranca(t *testing.T) {
 		t.Fatal("quedó algo")
 	}
 }
+
+func TestMigrarAlEdificioVaultQueNoEsCarpetaNoMigra(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "archivo")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COGO_VAULT", f)
+	ed := edificioParaMigrar(t, "diego@x.com")
+	if err := migrarAlEdificio(ed, []string{"diego@x.com"}); err != nil || len(ed.Oficinas()) != 0 {
+		t.Fatalf("err=%v oficinas=%d", err, len(ed.Oficinas()))
+	}
+}

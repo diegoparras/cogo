@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,7 @@ import (
 // tokenCrudo es una llave del COGO de hoy tal como está en <vault>/.cogo/tokens.json. Se lee el archivo crudo
 // porque tokens.Store.List() esconde el hash, y el hash es justo lo que hay que copiar.
 type tokenCrudo struct {
+	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Hash     string `json:"hash"`
 	Created  string `json:"created"`
@@ -60,19 +62,30 @@ func venceComoDia(v string) (string, error) {
 	return "", fmt.Errorf("el vencimiento %q no es una fecha", v)
 }
 
-// Migrar es el paso desde el COGO de hoy (un solo vault) al edificio (diseño 7.11). Si el edificio todavía
-// no tiene nada: da de alta a cada admin; arma la oficina personal de dueno sobre vaultDir (esa carpeta no
-// se mueve ni se borra, hereda el entorno y es «de la raíz»; el dueño no recibe otra personal); y copia cada
-// token de vaultDir/.cogo/tokens.json como llave de esa oficina, con el mismo hash (el mismo secreto sigue
-// entrando), nombre, vencimiento, solo lectura y fechas, con alcance vacío y dueno de creador.
-// Un nombre repetido recibe « (2)», « (3)»… Todo es una sola operación de cambiar: si algo falla no queda
-// nada a medias y la próxima vez se vuelve a intentar. El vault y tokens.json sólo se leen.
-// Con el edificio ya armado devuelve false sin tocar nada.
+// marcaMigrado es el archivo que dice que la migración terminó. Se escribe DESPUÉS de que el cambiar salió
+// bien: si el proceso muere antes, la próxima vez se completa lo que falte. Con la marca no se migra nunca más.
+const marcaMigrado = "migrado.json"
+
+// Migrar es el paso desde el COGO de hoy (un solo vault) al edificio (diseño 7.11). Da de alta a cada admin;
+// arma la oficina personal de dueno sobre vaultDir (esa carpeta no se mueve ni se borra, hereda el entorno y es
+// «de la raíz»; el dueño no recibe otra personal); y copia cada token de vaultDir/.cogo/tokens.json como llave
+// de esa oficina, con el mismo hash (el mismo secreto sigue entrando), nombre, vencimiento, solo lectura y
+// fechas, con alcance vacío y dueno de creador. Un nombre repetido recibe « (2)», « (3)»… y la auditoría anota
+// el nombre original. Todo es una sola operación de cambiar; el vault y tokens.json sólo se leen.
+// Con la marca de migración terminada devuelve false sin tocar nada. Sin marca y con el edificio a medias (un
+// corte en seco en medio de guardar) lo completa de forma idempotente: sólo suma lo que falta, y una llave
+// revocada conserva su hash, así que no resucita. Sin marca, con cosas y sin la oficina de la raíz: error.
 func (e *Edificio) Migrar(vaultDir, dueno string) (bool, error) {
-	if !e.estaVacio() {
+	marca := filepath.Join(e.dir, marcaMigrado)
+	if _, err := os.Stat(marca); err == nil {
 		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
 	}
 	dueno = Normalizar(dueno)
+	if !correoValido(dueno) {
+		return false, fmt.Errorf("el dueño del vault (%q) tiene que ser un correo (revisá COGO_DUENO_DEL_VAULT o COGO_ADMINS)", dueno)
+	}
 	if !e.admins[dueno] {
 		return false, fmt.Errorf("el dueño del vault (%s) tiene que estar entre los administradores (COGO_ADMINS)", dueno)
 	}
@@ -80,32 +93,58 @@ func (e *Edificio) Migrar(vaultDir, dueno string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	vaultDir = filepath.Clean(vaultDir)
 	tokens, err := leerTokensDeHoy(vaultDir)
 	if err != nil {
 		return false, err
 	}
+	local := dueno[:strings.IndexByte(dueno, '@')]
 	err = e.cambiar(func() ([]entrada, error) {
-		if len(e.oficinas) > 0 || len(e.personas) > 0 || len(e.llaves) > 0 {
-			return nil, nil
+		var ents []entrada
+		var of *Oficina
+		for _, o := range e.oficinas {
+			if o.DeLaRaiz && filepath.Clean(o.Carpeta) == vaultDir {
+				of = o
+				break
+			}
 		}
-		ahora := e.ts()
-		// El dueño primero: su oficina es la carpeta del vault, no una carpeta nueva en oficinas/.
-		id := e.idNuevo(dueno[:strings.IndexByte(dueno, '@')])
-		of := &Oficina{ID: id, Nombre: dueno[:strings.IndexByte(dueno, '@')], Tipo: TipoPersonal, Carpeta: vaultDir,
-			HeredaEntorno: true, DeLaRaiz: true, Creada: ahora,
-			Miembros: []Miembro{{Correo: dueno, Papel: PapelTitular, Desde: ahora}}}
-		e.oficinas = append(e.oficinas, of)
-		e.personas = append(e.personas, Persona{Correo: dueno, Nombre: of.Nombre, Alta: ahora, Oficina: id})
-		ents := []entrada{ent(dueno, "persona.agregar", id, dueno), ent(dueno, "oficina.migrar", id, vaultDir)}
-
+		if of == nil {
+			if len(e.oficinas) > 0 || len(e.personas) > 0 || len(e.llaves) > 0 {
+				return nil, errors.New("el edificio ya tiene cosas pero no la oficina del vault de hoy ni la marca de migración: no se puede seguir sin saber qué falta (revisá la carpeta del edificio)")
+			}
+			ahora := e.ts()
+			// El dueño primero: su oficina es la carpeta del vault, no una carpeta nueva en oficinas/.
+			of = &Oficina{ID: e.idNuevo(local), Nombre: local, Tipo: TipoPersonal, Carpeta: vaultDir,
+				HeredaEntorno: true, DeLaRaiz: true, Creada: ahora,
+				Miembros: []Miembro{{Correo: dueno, Papel: PapelTitular, Desde: ahora}}}
+			e.oficinas = append(e.oficinas, of)
+			ents = append(ents, ent(dueno, "oficina.migrar", of.ID, vaultDir))
+		}
+		if e.persona(dueno) < 0 {
+			e.personas = append(e.personas, Persona{Correo: dueno, Nombre: of.Nombre, Alta: e.ts(), Oficina: of.ID})
+			ents = append(ents, ent(dueno, "persona.agregar", of.ID, dueno))
+		}
 		otros := make([]string, 0, len(e.admins))
 		for a := range e.admins {
-			if a != dueno {
+			if a != dueno && e.persona(a) < 0 {
 				otros = append(otros, a)
 			}
 		}
 		sort.Strings(otros)
 		for _, a := range otros {
+			// Si el corte dejó su oficina personal sin la persona, se le vuelve a dar esa misma (no una segunda).
+			var propia *Oficina
+			for _, o := range e.oficinas {
+				if o.Tipo == TipoPersonal && o.CerradaEl == "" && !o.DeLaRaiz && esTitular(o, a) {
+					propia = o
+					break
+				}
+			}
+			if propia != nil {
+				e.personas = append(e.personas, Persona{Correo: a, Nombre: propia.Nombre, Alta: e.ts(), Oficina: propia.ID})
+				ents = append(ents, ent(dueno, "persona.agregar", propia.ID, a))
+				continue
+			}
 			_, es, err := e.agregarPersona(dueno, a, "")
 			if err != nil {
 				return nil, fmt.Errorf("al dar de alta a %s: %w", a, err)
@@ -115,31 +154,48 @@ func (e *Edificio) Migrar(vaultDir, dueno string) (bool, error) {
 
 		for _, t := range tokens {
 			if t.Hash == "" {
-				continue // sin hash no hay secreto que pueda entrar: no hay nada que copiar
+				log.Printf("edificio: migración: se saltea la llave %s (%q): no tiene hash, no hay secreto que pueda entrar", t.ID, t.Label)
+				continue
+			}
+			ya := false
+			for _, l := range e.llaves {
+				ya = ya || l.Hash == t.Hash // también la revocada: no resucita
+			}
+			if ya {
+				continue
 			}
 			vence, err := venceComoDia(t.Expires)
 			if err != nil {
 				return nil, fmt.Errorf("la llave %q: %w", t.Label, err)
 			}
-			l := Llave{ID: e.idLlaveNuevo(), Oficina: id, Nombre: e.nombreLibre(id, t.Label), Creador: dueno, Hash: t.Hash,
+			nombre := e.nombreLibre(of.ID, t.Label)
+			l := Llave{ID: e.idLlaveNuevo(), Oficina: of.ID, Nombre: nombre, Creador: dueno, Hash: t.Hash,
 				Creada: t.Created, UltimoUso: t.LastUsed, Vence: vence, SoloLectura: t.ReadOnly}
 			e.llaves = append(e.llaves, l)
-			ents = append(ents, ent(dueno, "llave.migrar", id, l.ID))
+			nota := l.ID + " desde " + t.ID
+			if nombre != strings.TrimSpace(t.Label) {
+				nota += " renombrada: " + recortar(strings.TrimSpace(t.Label), 64) + " -> " + recortar(nombre, 64)
+			}
+			ents = append(ents, ent(dueno, "llave.migrar", of.ID, nota))
 		}
 		return ents, nil
 	})
 	if err != nil {
 		return false, err
 	}
+	if err := escribir(marca, []byte("{\"migrado\":true,\"el\":\""+e.ts()+"\"}\n"), 0o600); err != nil {
+		return false, fmt.Errorf("no se pudo escribir la marca de migración (la próxima vez se completa de nuevo): %w", err)
+	}
 	return true, nil
 }
 
-// estaVacio dice si el edificio todavía no tiene nada (ni oficinas, ni personas, ni llaves). Después de una
-// migración que falló, el edificio vuelve a estar vacío y se reintenta.
-func (e *Edificio) estaVacio() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return len(e.oficinas) == 0 && len(e.personas) == 0 && len(e.llaves) == 0
+// recortar deja a lo sumo n letras, para que una nota de auditoría no crezca sin tope.
+func recortar(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // nombreLibre devuelve el nombre, o con « (2)», « (3)»… si la oficina ya tiene una llave con ese nombre
