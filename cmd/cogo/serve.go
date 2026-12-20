@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -32,7 +33,18 @@ func cmdServe(args []string) error {
 	dir := vaultFlag(fs)
 	httpAddr := fs.String("http", "", "serve MCP over HTTP on this address (e.g. :8080); empty = stdio")
 	sinRadiografias := fs.Bool("sin-radiografias", false, "do not expose guard and xray (the two x-rays never touch the vault); the agent gets 14 tools")
+	detras := fs.Bool("detras-de-porteria", false, "correr como una oficina detrás de la portería del edificio (el secreto llega por COGO_PORTERIA_SECRETO)")
+	confinar := fs.Bool("confinar", false, "con --detras-de-porteria: las pruebas por ruta sólo se leen dentro de la carpeta de la oficina")
+	vedar := fs.String("vedar", "", "con --detras-de-porteria: las pruebas por ruta no pueden leer dentro de esta carpeta (salvo la de la oficina)")
 	_ = fs.Parse(args)
+
+	op := opcionesServe{
+		SinRadiografias: *sinRadiografias, Porteria: *detras,
+		Secreto: os.Getenv("COGO_PORTERIA_SECRETO"), Confinar: *confinar, Vedar: *vedar,
+	}
+	if err := op.validar(*httpAddr); err != nil {
+		return err
+	}
 
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		return err
@@ -53,32 +65,108 @@ func cmdServe(args []string) error {
 
 	// HTTP: the long-running container service. Remote clients reach it behind a
 	// proxy with OIDC (Lockatus); locally it is loopback.
-	handler := handlerMCP(srv)
-	authn, err := auth.FromEnv(context.Background())
+	h, authn, err := armarHandler(*dir, *httpAddr, srv, op)
 	if err != nil {
 		return err
 	}
-	// Issued-token store: multiple named Bearer tokens for MCP clients, each
-	// revocable, with optional expiry and read-only scope. Adds an authorization
-	// path to the gate; the root COGO_MCP_TOKEN / OIDC still bootstraps it.
-	store := tokens.Open(*dir)
-	authn.SetVerifier(func(secret string) (string, bool, bool) {
-		t, ok := store.Verify(secret, today().String())
-		return t.Label, t.ReadOnly, ok
-	})
-
-	// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
-	if err := checkExposure(*httpAddr, authn); err != nil {
-		return err
+	insecure := !authn.Enabled() && !isLoopback(*httpAddr)
+	fmt.Fprintf(os.Stderr, "cogo: serving on %s [auth=%s] — visor at /, MCP at /mcp (vault %s)\n", *httpAddr, authn.Mode(), *dir)
+	if insecure {
+		fmt.Fprintf(os.Stderr, "  ⚠ WARNING: public interface with no auth (COGO_ALLOW_INSECURE=1). Set COGO_MCP_TOKEN for a VPS.\n")
 	}
+	return http.ListenAndServe(*httpAddr, h)
+}
+
+// opcionesServe son las opciones de `cogo serve` que cambian cómo se arma el
+// handler HTTP.
+type opcionesServe struct {
+	SinRadiografias bool
+	Porteria        bool   // --detras-de-porteria
+	Secreto         string // COGO_PORTERIA_SECRETO (nunca por la línea de comandos)
+	Confinar        bool   // --confinar
+	Vedar           string // --vedar <dir>
+}
+
+// validar chequea las opciones antes de tocar nada.
+func (o opcionesServe) validar(httpAddr string) error {
+	if !o.Porteria {
+		if o.Confinar || o.Vedar != "" {
+			return errors.New("--confinar y --vedar sólo se usan con --detras-de-porteria")
+		}
+		return nil
+	}
+	if o.Secreto == "" {
+		return errors.New("--detras-de-porteria necesita el secreto de la portería en la variable COGO_PORTERIA_SECRETO (no se pasa por la línea de comandos)")
+	}
+	if httpAddr == "" {
+		return errors.New("--detras-de-porteria necesita --http con una dirección de loopback, por ejemplo 127.0.0.1:0")
+	}
+	if o.Confinar && o.Vedar != "" {
+		return errors.New("--confinar y --vedar no van juntos: elegí uno")
+	}
+	return checkLoopbackDetras(httpAddr)
+}
+
+// checkLoopbackDetras: detrás de la portería la oficina sólo escucha en
+// loopback; si escuchara afuera, cualquiera podría saltearse la portería.
+func checkLoopbackDetras(addr string) error {
+	if !isLoopback(addr) {
+		return fmt.Errorf("--detras-de-porteria sólo escucha en loopback (127.0.0.1:<puerto>), no en %q", addr)
+	}
+	return nil
+}
+
+// armarHandler arma el handler HTTP completo de `cogo serve --http`. Aparte de
+// cmdServe para que las pruebas usen el mismo armado.
+func armarHandler(dir, httpAddr string, srv *mcp.Server, op opcionesServe) (http.Handler, *auth.Auth, error) {
+	if err := op.validar(httpAddr); err != nil {
+		return nil, nil, err
+	}
+	handler := handlerMCP(srv)
+
+	var authn *auth.Auth
+	var store *tokens.Store
+	if op.Porteria {
+		// La portería ya autenticó, limitó y decidió quién entra; acá sólo se
+		// comprueba su secreto. Las llaves viven en ella, no en la oficina.
+		authn = auth.DetrasDePorteria(op.Secreto)
+		switch {
+		case op.Confinar:
+			core.SetEncierro(core.EncierroEn(dir))
+		case op.Vedar != "":
+			core.SetEncierro(core.EncierroFuera(op.Vedar, dir))
+		}
+	} else {
+		var err error
+		authn, err = auth.FromEnv(context.Background())
+		if err != nil {
+			return nil, nil, err
+		}
+		// Issued-token store: multiple named Bearer tokens for MCP clients, each
+		// revocable, with optional expiry and read-only scope. Adds an authorization
+		// path to the gate; the root COGO_MCP_TOKEN / OIDC still bootstraps it.
+		store = tokens.Open(dir)
+		authn.SetVerifier(func(secret string) (string, bool, bool) {
+			t, ok := store.Verify(secret, today().String())
+			return t.Label, t.ReadOnly, ok
+		})
+		// Fail-safe: never put an unauthenticated vault + MCP on a public interface.
+		if err := checkExposure(httpAddr, authn); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", handler)
-	mux.HandleFunc("/healthz", salud(*dir))
-	visor := web.New(*dir, today, store)
+	mux.HandleFunc("/healthz", salud(dir))
+	visor := web.New(dir, today, store)
+	if op.Porteria {
+		visor.SinPanelDeLlaves()
+	}
 	visor.UsarParametros(pars) // el panel edita el mismo Set que lee el motor
 	visor.UsarRegistroDeUso(Consultadas)
 	visor.UsarJuez(juezParaGuard(), juezParaXray(), func() float64 { return umbral("jev.umbral_tactica") })
-	if j, err := journalDe(*dir); err == nil {
+	if j, err := journalDe(dir); err == nil {
 		visor.UsarJournal(j) // y lee el mismo registro, con su caché ya caliente
 	}
 	visor.Mount(mux)          // human face: visor at /, JSON API at /api
@@ -87,18 +175,16 @@ func cmdServe(args []string) error {
 	tls := os.Getenv("COOKIE_SECURE") == "1"
 	var h http.Handler = enforceReadOnly(mux) // read-only tokens can't write
 	h = enforceAdmin(h)                       // issued tokens can't administer
-	h = auditMiddleware(*dir)(h)              // audit trail (who called which tool); rejects batches
-	h = newTokenLimiter(10, 40).middleware(h) // per-caller rate limit (inside the gate: needs the caller)
-	h = authn.Gate(h)                         // auth (cookie or Bearer), stamps caller+scope
-	h = newIPLimiter(20, 60).middleware(h)    // per-IP rate limit
-	h = securityHeaders(h, tls)               // conservative headers
-
-	insecure := !authn.Enabled() && !isLoopback(*httpAddr)
-	fmt.Fprintf(os.Stderr, "cogo: serving on %s [auth=%s] — visor at /, MCP at /mcp (vault %s)\n", *httpAddr, authn.Mode(), *dir)
-	if insecure {
-		fmt.Fprintf(os.Stderr, "  ⚠ WARNING: public interface with no auth (COGO_ALLOW_INSECURE=1). Set COGO_MCP_TOKEN for a VPS.\n")
+	h = auditMiddleware(dir)(h)               // audit trail (who called which tool); rejects batches
+	if !op.Porteria {
+		h = newTokenLimiter(10, 40).middleware(h) // per-caller rate limit (inside the gate: needs the caller)
 	}
-	return http.ListenAndServe(*httpAddr, h)
+	h = authn.Gate(h) // auth (cookie or Bearer), stamps caller+scope
+	if !op.Porteria {
+		h = newIPLimiter(20, 60).middleware(h) // per-IP rate limit
+	}
+	h = securityHeaders(h, tls) // conservative headers
+	return h, authn, nil
 }
 
 // handlerMCP es el /mcp del servidor HTTP. Sin estado: la spec del 2026-07-28

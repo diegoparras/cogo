@@ -59,6 +59,8 @@ type Server struct {
 	dir    string
 	today  func() core.Date
 	tokens *tokens.Store
+	// sinLlaves: las llaves viven en la portería del edificio, no en esta oficina.
+	sinLlaves bool
 	contra *contra.Store
 	cache  *core.VaultCache // mtime-keyed vault reads (scale past a few thousand notes)
 
@@ -86,6 +88,10 @@ type Server struct {
 	contradictions map[string]bool
 	scrubber       scrub.Scrubber
 }
+
+// SinPanelDeLlaves apaga el panel de llaves: sus rutas contestan 404. Es el modo
+// de una oficina detrás de la portería.
+func (s *Server) SinPanelDeLlaves() { s.sinLlaves = true }
 
 func New(dir string, today func() core.Date, store *tokens.Store) *Server {
 	s := &Server{dir: dir, today: today, tokens: store, contradictions: map[string]bool{}, cache: core.NewVaultCache(dir)}
@@ -378,6 +384,14 @@ func (s *Server) handleEvidenceRoots(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// Con encierro (oficina en un edificio), una raíz tiene que estar adentro.
+		raices := append([]string{in.Default}, mapValues(in.Projects)...)
+		for _, raiz := range raices {
+			if raiz != "" && !core.RutaPermitida(raiz) {
+				http.Error(w, "la raíz «"+raiz+"» queda fuera de lo que esta oficina puede leer", http.StatusBadRequest)
+				return
+			}
+		}
 		if err := core.SaveEvidenceRoots(s.dir, in.Default, in.Projects); err != nil {
 			writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -386,6 +400,14 @@ func (s *Server) handleEvidenceRoots(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 	}
+}
+
+func mapValues(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
 }
 
 // auditCap mirrors the writer-side cap (cmd/cogo defaultAuditMax) so the visor
@@ -779,6 +801,10 @@ func (s *Server) handleGitHubMap(w http.ResponseWriter, r *http.Request) {
 // handleTokens manages the issued MCP access tokens: GET lists them (no
 // secrets), POST creates one (returns the plaintext ONCE), DELETE revokes by id.
 func (s *Server) handleTokens(w http.ResponseWriter, r *http.Request) {
+	if s.sinLlaves {
+		http.NotFound(w, r)
+		return
+	}
 	if s.tokens == nil {
 		http.Error(w, "token store unavailable", http.StatusServiceUnavailable)
 		return

@@ -40,6 +40,10 @@ func permitidaPorEncierro(path string) bool {
 	return encierro == nil || encierro(path)
 }
 
+// RutaPermitida dice si el encierro instalado deja usar esa ruta. Sin encierro,
+// todo se permite.
+func RutaPermitida(path string) bool { return permitidaPorEncierro(path) }
+
 // rutaReal devuelve la ruta absoluta, limpia (sin ..) y con los enlaces
 // simbólicos resueltos. Si el archivo no existe, resuelve la carpeta más cercana
 // que sí existe y le pega el resto, para que un archivo todavía inexistente

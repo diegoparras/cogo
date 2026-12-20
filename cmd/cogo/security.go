@@ -108,8 +108,15 @@ var rutasDeAdministracion = []string{
 	"/api/journal",
 }
 
-func esRutaDeAdministracion(path string) bool {
-	for _, p := range rutasDeAdministracion {
+// rutasDeAdministracionEnPorteria se suman a las de arriba cuando la oficina
+// corre detrás de la portería: en una oficina compartida, borrar para siempre
+// o cambiar las líneas rojas afecta a todos, así que es de las titulares.
+var rutasDeAdministracionEnPorteria = []string{"/api/delete", "/api/mandate"}
+
+func esRutaDeAdministracion(path string) bool { return enLista(path, rutasDeAdministracion) }
+
+func enLista(path string, lista []string) bool {
+	for _, p := range lista {
 		if path == p || strings.HasPrefix(path, p+"/") {
 			return true
 		}
@@ -122,7 +129,9 @@ func esRutaDeAdministracion(path string) bool {
 // claves.
 func enforceAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if esRutaDeAdministracion(r.URL.Path) && !auth.EsAdmin(r) {
+		admin := esRutaDeAdministracion(r.URL.Path) ||
+			(auth.DetrasDePorteriaReq(r) && enLista(r.URL.Path, rutasDeAdministracionEnPorteria))
+		if admin && !auth.EsAdmin(r) {
 			http.Error(w, "esta operación es de administración: requiere la raíz o una sesión de persona, no un token emitido", http.StatusForbidden)
 			return
 		}

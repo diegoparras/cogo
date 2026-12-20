@@ -38,6 +38,11 @@ type Auth struct {
 	secret       []byte
 	cookieSecure bool
 
+	// porteria: la oficina corre detrás de la portería del edificio (ver
+	// porteria.go); no hay login ni tokens propios, sólo el secreto compartido.
+	porteria        bool
+	secretoPorteria string
+
 	oauth2   oauth2.Config
 	verifier *oidc.IDTokenVerifier
 
@@ -93,7 +98,13 @@ func ConIdentidad(ctx context.Context, caller string, readOnly bool) context.Con
 // Un token EMITIDO nunca es administrador, ni aunque tenga escritura: es la
 // credencial de un agente, y un agente comprometido no puede fabricarse
 // credenciales nuevas ni cambiar las claves del LLM.
+//
+// Detrás de la portería no vale nada de eso: es administrador sólo quien la
+// portería marcó como titular.
 func EsAdmin(r *http.Request) bool {
+	if DetrasDePorteriaReq(r) {
+		return titularReq(r)
+	}
 	switch c := Caller(r); {
 	case c == "", c == "root", strings.HasPrefix(c, "user:"):
 		return true
@@ -190,6 +201,10 @@ func (a *Auth) Enabled() bool { return a.enabled }
 // uses it to decide whether to show the login screen); the flow routes only
 // exist when federated.
 func (a *Auth) RegisterRoutes(mux *http.ServeMux) {
+	if a.porteria {
+		mux.HandleFunc("/auth/me", a.handleMePorteria)
+		return
+	}
 	mux.HandleFunc("/auth/me", a.handleMe)
 	if !a.enabled {
 		return
@@ -203,6 +218,9 @@ func (a *Auth) RegisterRoutes(mux *http.ServeMux) {
 // Static assets, /auth/*, /healthz and the SPA shell stay open so the login (or
 // token) screen can render.
 func (a *Auth) Gate(next http.Handler) http.Handler {
+	if a.porteria {
+		return a.gatePorteria(next)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.enabled && protected(r.URL.Path) {
 			caller, readOnly, ok := a.authorize(r)
@@ -333,6 +351,9 @@ func (a *Auth) handleMe(w http.ResponseWriter, r *http.Request) {
 
 // Mode names the active auth mechanism, for the startup banner and /auth/me.
 func (a *Auth) Mode() string {
+	if a.porteria {
+		return "porteria"
+	}
 	if a.federated {
 		return "federated"
 	}
