@@ -373,10 +373,11 @@ relativos a la oficina en la que está, tomados de `<base>` o de un dato de la p
   - cortado: lo cortó cualquiera de las dos.
 
   Todo queda en la auditoría de la portería.
-- **El nombre de la otra oficina se ve recién cuando el vínculo se acepta.** Antes, sólo su dirección.
+- **Quién ve el nombre de la otra oficina:** la que recibe el vínculo (B) ve el nombre de A desde la propuesta, porque A
+  se dio a conocer al proponer. La que propone (A) ve el nombre de B sólo si el vínculo llegó a estar activo alguna vez, y
+  lo sigue viendo aunque después se corte; antes, sólo la dirección que escribió.
 
-  Corregido el 20/12 al construirlo: así quien propone o recibe un vínculo no se entera del nombre de una oficina que
-  todavía no aceptó nada.
+  Corregido el 20/12 al construirlo: así proponer y cortar no sirve para averiguar cómo se llama una oficina ajena.
 - **Cada oficina ve sólo sus vínculos.** Quien administra el edificio ve todos (sección 7.10).
 - **Para qué sirve en esta vuelta:** es el permiso para que las dos oficinas se pidan cosas. Los encargos entre oficinas
   lo van a usar. Por ahora no se expone por MCP.

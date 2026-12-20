@@ -41,6 +41,8 @@ lectura no puede gestionar tokens.
 
 ### Qué puede y qué no puede un token emitido
 
+> **0.3.0:** el sólo lectura de abajo tenía un agujero (un pedido MCP armado a mano podía escribir) y está arreglado, también en `cogo serve` sin edificio.
+
 Los tokens que se emiten desde el visor son **credenciales de agente**, y eso
 acota lo que pueden hacer aunque tengan escritura:
 
@@ -80,12 +82,16 @@ protege cada pieza.
 - **El alcance por herramienta lo decide la portería,** leyendo el pedido MCP igual que lo lee la oficina. Lo que no
   entiende lo rechaza (falla cerrado), y una herramienta fuera del alcance se rechaza antes de llegar a la oficina y
   queda en la auditoría de la portería.
-- **Los caminos se encierran.** Se rechazan (404) los que traen `..`, `.`, `\`, `%2f`, `%5c` o caracteres de control,
-  y un `/o/<id>` con trampa ni siquiera mira el disco.
-- **Cada oficina lee sólo su carpeta.** Una prueba citada con una ruta (`file://`, absoluta o con `..`) se resuelve
-  sólo si cae dentro de la carpeta de la oficina; si cae afuera, queda rota sin leer el archivo. Las raíces de evidencia
-  que agrega una titular tienen que estar dentro de la oficina. La oficina del vault de hoy no puede leer la carpeta del
-  edificio.
+- **Los caminos se encierran.** Se rechazan (404) los que traen un segmento `.` o `..`, una barra invertida, `%2f`,
+  `%5c` o caracteres de control, y un `/o/<id>` con trampa ni siquiera mira el disco. Todo pedido sin credencial
+  recibe 401, salvo `/healthz`.
+- **Una oficina nueva lee sólo su carpeta.** Una prueba citada con una ruta (`file://`, absoluta o con `..`) se
+  resuelve sólo si cae dentro de la carpeta de la oficina; si cae afuera, queda rota sin leer el archivo. Las raíces de
+  evidencia que agrega una titular tienen que estar dentro de la oficina. **La oficina del vault de hoy no está
+  encerrada así:** corre con `--vedar` y lee como hoy, menos la carpeta del edificio (`/edificio`).
+- **El encierro lo hace la aplicación, no el sistema.** Todas las oficinas corren con el mismo usuario del sistema: una
+  falla que deje correr código dentro de una oficina puede leer todo lo que ese usuario lee, incluidas las demás
+  oficinas.
 - **Cada oficina recibe sólo lo permitido del entorno** (`PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR`, su
   carpeta y su secreto): no ve las claves del modelo, de Jev ni de GitHub de las demás. La del vault de hoy hereda todo
   menos el login y el edificio.
@@ -96,8 +102,10 @@ protege cada pieza.
   los vínculos y la auditoría de la portería. **Nunca el contenido de las notas** por la web. En el disco, quien administra el
   servidor puede leer todo (los vaults son Markdown sin cifrar); el detalle está en [deploy.md §17](deploy.md#lo-que-ve-quien-administra-el-edificio).
 - **Solo lectura se arregló en la 0.3.0.** Hasta la 0.2.1, un token de solo lectura podía escribir con un pedido MCP
-  armado a mano. Ahora el pedido se lee de una sola manera, la misma en la portería y en la oficina, y todo lo
-  ambiguo (lotes, claves repetidas, algo después del primer valor) se rechaza.
+  armado a mano. Ahora, para decidir el solo lectura y el alcance por herramienta, el pedido se lee de una sola manera,
+  la misma en la portería y en la oficina, y todo lo ambiguo (lotes, claves repetidas, algo después del primer valor) se
+  rechaza. Ojo: la auditoría de la oficina todavía usa el lector viejo, así que ante un pedido armado a propósito puede
+  anotar otra herramienta. El arreglo vale también para `cogo serve` sin edificio.
 
 ## Fail-safe
 

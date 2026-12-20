@@ -228,6 +228,11 @@ Ninguna es obligatoria en local. Agrupadas por función.
 | `LOCKATUS_REDIRECT_URI` | — | `https://tu-cogo/auth/callback`. |
 | `SECRET_KEY` | aleatoria | firma la cookie de sesión (federado). **Fijala** o las sesiones se caen al reiniciar. |
 
+### Edificio de oficinas
+
+`COGO_ADMINS`, `COGO_DUENO_DEL_VAULT` y `COGO_EDIFICIO_MAX_PRENDIDAS` (con sus valores por defecto) están en la
+[§17](#17-el-edificio-de-oficinas).
+
 ### Modelo IA (opcional — detecta contradicciones y potencia el Guard)
 
 | Variable | Default | Qué hace |
@@ -489,7 +494,7 @@ sha256sum -c SHA256SUMS
 
 Desde la 0.3.0, COGO puede correr como un **edificio**: un solo servicio con varias **oficinas**, cada una con su
 vault, sus notas, su motor y sus llaves. Las personas entran con Lockatus y la portería las deja pasar sólo a las
-oficinas donde están. **`cogo serve` sigue siendo el de siempre**: si no querés un edificio, no cambia nada.
+oficinas donde están. **`cogo serve` sigue igual, salvo el arreglo de seguridad del sólo lectura de la 0.3.0**: si no querés un edificio, no cambia nada más.
 
 ### Cómo se arranca
 
@@ -502,7 +507,10 @@ cogo edificio --http :8080
 - La portería es el único proceso que se publica. Cada oficina es un `cogo serve --detras-de-porteria` que la
   portería prende sola, escuchando sólo en loopback; nadie le habla directo.
 - Hace falta entrar con Lockatus (`AUTH_MODE=federado` y `LOCKATUS_*`), con `COGO_MCP_TOKEN`, o con las dos. Con
-  `COGO_ADMINS` vacía no arranca y te lo dice.
+  `COGO_ADMINS` vacía no arranca y te lo dice. Ojo: arrancando sólo con `COGO_MCP_TOKEN` nadie puede entrar al hall
+  (las personas entran con Lockatus); sólo los agentes con la llave raíz o con llaves.
+- **En EasyPanel** cambiá el comando de la app a `edificio --http :8080` (la imagen ya arranca con `/cogo`, no lo
+  repitas). Es el mismo servicio de siempre: mismo `/vault`, y se suma el volumen `/edificio`.
 
 ### El volumen `/edificio`
 
@@ -522,6 +530,11 @@ Un volumen nuevo, aparte del `/vault` de siempre. Es la carpeta de la portería:
 Lo de cada oficina sigue en su `.cogo/`, como hoy. Lo único que sale de ahí son las llaves: pasan a la portería.
 Respaldá `/edificio` igual que `/vault`.
 
+> **Montá `/edificio` como volumen, sí o sí.** A diferencia de `/vault`, la imagen no lo declara como `VOLUME`. Sin
+> montarlo, vive adentro del contenedor y **cada redeploy lo borra**: se pierden las personas, las oficinas nuevas y las
+> llaves creadas en el edificio, y además la migración corre de nuevo y **resucita las llaves migradas que habías
+> revocado** en el edificio.
+
 ### Variables
 
 | Variable | Default | Qué hace |
@@ -529,8 +542,8 @@ Respaldá `/edificio` igual que `/vault`.
 | `COGO_ADMINS` | — (obligatoria) | los correos, separados por coma, de quienes administran el edificio. |
 | `COGO_DUENO_DEL_VAULT` | el primer correo de `COGO_ADMINS` | de quién es el `/vault` de hoy. Hace falta sólo si hay más de un administrador y el vault no es del primero. Tiene que ser uno de `COGO_ADMINS`. |
 | `COGO_EDIFICIO_MAX_PRENDIDAS` | `20` | cuántas oficinas pueden estar prendidas a la vez. Al llegar al tope se apaga la que lleva más tiempo quieta (nunca una «siempre prendida»); si todas están trabajando, el pedido recibe 503 con `Retry-After: 5`. |
-| `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Si esa carpeta no existe, no se migra nada. |
-| `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina de Diego como hoy (por `/mcp` y por `/api/`, también `cogo run`), y en `/edificio/api` hace lo mismo que un administrador, nada más. |
+| `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Si esa carpeta no existe, no se migra nada. En Docker ya viene puesta. |
+| `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina del vault de hoy como siempre (por `/mcp` y por `/api/`, también `cogo run`). En `/edificio/api` puede menos que un administrador: ve las personas y las oficinas y maneja «Siempre prendida» y «Volver a intentar», pero no crea oficinas ni llaves ni entra a las demás oficinas. |
 
 Las oficinas se apagan solas tras 15 minutos sin pedidos. El proceso de una oficina nueva no recibe las claves del
 contenedor: sólo `PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR` y su carpeta. Así una oficina no gasta el modelo,
@@ -548,7 +561,15 @@ La primera vez que `cogo edificio` arranca y no encuentra la marca `migrado.json
 3. copia cada llave de `/vault/.cogo/tokens.json` como llave de esa oficina: mismo secreto (mismo hash), nombre,
    vencimiento y solo lectura, con alcance vacío (todas las herramientas) y creada por el dueño. Si dos llaves tenían el
    mismo nombre, a la segunda se le agrega « (2)» y queda anotado en la auditoría; las dos siguen entrando;
-4. anota todo en la auditoría de la portería y, al final, escribe `migrado.json`.
+4. anota todo en la auditoría de la portería y, al final, escribe `migrado.json`. Las llaves de `tokens.json` sin hash
+   se saltean con un aviso en el log.
+
+> **Antes del primer arranque, confirmá que `/vault` es el volumen de siempre** (el mismo servicio: sólo cambia el
+> comando y se suma `/edificio`). La imagen declara `COGO_VAULT=/vault` y `VOLUME ["/vault"]`, así que `/vault` existe
+> siempre: si no está montado el volumen real, Docker pone uno anónimo vacío, la migración arma la oficina sin llaves y
+> escribe `migrado.json`. Al montar después el volumen real se ven las notas, pero las llaves no pasan nunca (dan 401 y
+> el log dice «ya estaba migrado»). **El remedio:** pará el edificio, borrá **sólo** `/edificio/migrado.json` y volvé a
+> arrancar: encuentra la oficina del vault de hoy y completa las llaves sin duplicar.
 
 Con la marca, no vuelve a hacer nada. Si el proceso se corta a la mitad, la marca no está y la próxima vez completa lo
 que falte sin duplicar (una llave revocada no resucita). La marca y no `oficinas.json` es lo que cuenta, porque
@@ -560,17 +581,22 @@ deshacer o vencer una oficina también escribe `oficinas.json`.
 **Si `cogo edificio` no arranca en la migración**, el error dice qué falta:
 
 - *«el edificio ya tiene cosas pero no la oficina del vault de hoy ni la marca de migración»*: pasa si el edificio
-  arrancó una vez sin el vault (por ejemplo, `/vault` todavía no estaba montado y se dieron de alta personas) y después
-  se montó el vault. La portería no sabe qué falta y se niega a adivinar. Si lo que hay en `/edificio` no importa
-  (una prueba), parala, guardá una copia de la carpeta y vaciala, montá `/vault` y volvé a arrancar. Si ya hay cosas
-  que importan, no lo toques a mano: guardá la copia y pedí ayuda.
+  arrancó una vez sin el vault (por ejemplo, `COGO_VAULT` apuntaba a una carpeta que no existía y se dieron de alta
+  personas) y después se montó el vault. La portería no sabe qué falta y se niega a adivinar. Mientras tanto podés
+  seguir con `serve` y el mismo `/vault`. Si lo que hay en `/edificio` no importa (una prueba), parala, guardá una copia
+  de la carpeta y vaciala (ojo: eso borra también las carpetas de las oficinas nuevas, `oficinas/`), y volvé a
+  arrancar. Si ya hay cosas que importan, no lo toques a mano: guardá la copia y pedí ayuda.
 - *«el dueño del vault … tiene que estar entre los administradores»*: `COGO_DUENO_DEL_VAULT` (o el primer correo de
   `COGO_ADMINS`) no está en `COGO_ADMINS`. Corregí la variable.
-- *«… tiene que ser un correo»*: al dueño le falta la `@`. Corregí `COGO_DUENO_DEL_VAULT` o `COGO_ADMINS`.
-- *«… tokens.json está roto»*: el archivo de llaves de hoy no se puede leer. Arreglalo (o sacalo, si ya no querés esas
-  llaves) y volvé a arrancar. La portería no sigue sin las llaves: dejaría a tus agentes afuera sin avisar.
-- *«… no es una carpeta»* o una ruta que no se puede mirar: revisá `COGO_VAULT`. Si no existe, o no es una carpeta,
-  se avisa en el log y no se migra nada (el edificio arranca vacío).
+- *«… tiene que ser un correo»*: al dueño le falta la `@`, tiene espacios, dos `@`, o la `@` está al principio o al
+  final. Corregí `COGO_DUENO_DEL_VAULT` o `COGO_ADMINS`.
+- *«… tokens.json está roto»* o *«no se pudo leer … tokens.json»* (por ejemplo, permisos): el archivo de llaves de hoy
+  no se puede leer. Arreglalo (o sacalo, si ya no querés esas llaves) y volvé a arrancar. La portería no sigue sin las
+  llaves: dejaría a tus agentes afuera sin avisar.
+- *«la llave … el vencimiento … no es una fecha»*: una llave de `tokens.json` tiene un vencimiento que no se entiende.
+  Corregilo en el archivo.
+- Si `COGO_VAULT` no existe, o no es una carpeta, **no es un error**: se avisa en el log, no se migra nada y el
+  edificio arranca sin la oficina del vault de hoy. Fijate en ese aviso.
 
 `tokens.json` y el vault **no se tocan nunca**: la migración sólo los lee.
 
@@ -580,10 +606,20 @@ Cambiá el comando de vuelta a `serve --http :8080` con el **mismo volumen `/vau
 notas y el `tokens.json` de siempre. Lo que se pierde son las llaves creadas en el edificio después del cambio (las
 migradas siguen en `tokens.json`) y, si no montás `/edificio`, las oficinas nuevas.
 
+**Las llaves no se sincronizan entre los dos lados.** `tokens.json` no se toca nunca, y la marca `migrado.json` hace
+que no se vuelva a mirar:
+- una llave migrada que revocás en el edificio queda revocada sólo en `llaves.json`: al volver a `serve`, **vuelve a
+  entrar**;
+- al revés, si volvés al edificio, lo que creaste o revocaste en `serve` mientras tanto **no pasa**: una llave revocada
+  en `serve` sigue entrando en el edificio.
+
+Si revocaste una llave porque se filtró, **revocala en los dos lados**.
+
 ### Lo que ve quien administra el edificio
 
-- **Por la web,** quien administra el edificio no entra a ninguna oficina en la que no está. Ve de cada una nombre,
-  tipo, titulares, cantidad de miembros, tamaño y estado, y ve todos los vínculos. Los vínculos dicen quién se relaciona
+- **Por la web,** quien administra el edificio no entra a ninguna oficina en la que no está. Ve la lista de personas
+  con sus correos y su último uso, y de cada oficina nombre, tipo, titulares, cantidad de miembros, tamaño y estado, y
+  ve todos los vínculos. Los vínculos dicen quién se relaciona
   con quién, así que son sensibles.
 - **En el disco, puede leer todo.** Los vaults son Markdown sin cifrar, como hoy. Quien administra el servidor lee
   cualquier oficina, incluida la compartida y la personal de otra persona.
