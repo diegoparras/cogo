@@ -225,6 +225,20 @@ var Registro = []Def{
 	entero("runner.timeout_maximo", "techo del timeout de un check", 15, 1, 240, "minutos",
 		"Ningún check declarado en runner.yaml puede pedir más que esto.",
 		"Subirlo permite checks que bloquean la verificación por más tiempo.", false),
+
+	// ── Encargos entre agentes ──────────────────────────────────────────────
+	entero("encargos.tope_vueltas", "vueltas antes de pedir OK", 3, 1, 20, "vueltas",
+		"Cuántas veces se puede devolver un encargo entregado antes de que pida el OK del titular.",
+		"Subirlo deja que dos agentes discutan más vueltas sin que nadie mire; bajarlo llama a una persona antes.", false),
+	entero("encargos.tope_profundidad", "encargos dentro de encargos", 2, 0, 10, "niveles",
+		"Hasta qué nivel puede un agente armar encargos a partir de otro encargo. El que pasa el tope nace esperando OK.",
+		"Subirlo deja que los pedidos se multipliquen en cascada; en 0, todo encargo hijo espera OK.", false),
+	entero("encargos.tope_abiertos", "encargos abiertos por agente", 10, 1, 200, "encargos",
+		"Cuántos encargos sin terminar puede tener pedidos un mismo agente. Las personas no tienen tope.",
+		"Subirlo deja que un agente llene la cola; bajarlo lo frena antes.", false),
+	booleano("encargos.ok_de_secretarias", "pedir OK a lo que piden las secretarias", true,
+		"Lo que pide una secretaria, o un experto de afuera de la casa, espera el OK del titular antes de poder tomarse.",
+		"Apagarlo deja que esos agentes pongan trabajo a otros sin que nadie lo apruebe.", true),
 }
 
 // helpers del catálogo, para que las 19 definiciones se lean como una tabla y no
@@ -285,7 +299,7 @@ func grupoDe(clave string) string {
 
 // GruposOrdenados es el orden en que el panel muestra las secciones: de lo que
 // más se toca a lo que casi nunca.
-var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "sello", "runner"}
+var GruposOrdenados = []string{"frescura", "olvido", "accion", "ancla", "calibracion", "supervivencia", "coordinacion", "jev", "sello", "runner", "encargos"}
 
 // TituloGrupo es cómo se llama cada sección para un humano.
 var TituloGrupo = map[string]string{
@@ -299,6 +313,7 @@ var TituloGrupo = map[string]string{
 	"calibracion":   "Cuánto vale la palabra de cada emisor",
 	"supervivencia": "Ventanas derivadas de los datos, no de la tabla",
 	"runner":        "Ejecución de checks",
+	"encargos":      "Encargos entre agentes",
 }
 
 var porClave = func() map[string]Def {

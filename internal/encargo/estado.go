@@ -34,8 +34,11 @@ const (
 
 // Los topes de texto.
 const (
-	MaxTitulo = 120
-	MaxPedido = 20000
+	MaxTitulo  = 120
+	MaxPedido  = 20000
+	MaxCampo   = 200 // para y proyecto
+	MaxEnlaces = 20
+	MaxEnlace  = 500
 )
 
 // Errores tipados. Se comparan con errors.Is / errors.As; el texto para el
@@ -70,14 +73,20 @@ type Actor struct {
 	Afuera  bool
 }
 
-// Reglas son los topes y las salvaguardas que aplica la tarea 6. Acá sólo
-// existen los campos y los valores por defecto del diseño.
+// Reglas son los topes y las salvaguardas de la reina.
+//
+// TopeVueltas: la devolución que lleva la cuenta por encima del tope deja el
+// encargo esperando OK. TopeProfundidad: el hijo cuya profundidad pasa el tope
+// nace esperando OK. TopeAbiertos: los encargos sin terminar que un agente
+// puede tener pedidos (las personas no tienen tope). OKDeSecretarias: lo que
+// pide un agente que no es un experto de la casa nace esperando OK. Scrub
+// limpia el texto antes de guardarlo; si falla, la operación falla (cerrado).
 type Reglas struct {
 	TopeVueltas     int
 	TopeProfundidad int
 	TopeAbiertos    int
-	OKSecretarias   bool
-	Scrub           func(string) string
+	OKDeSecretarias bool
+	Scrub           func(string) (string, error)
 }
 
 // ReglasPorDefecto devuelve las del diseño: 3 vueltas, 2 de profundidad,
@@ -87,8 +96,8 @@ func ReglasPorDefecto() Reglas {
 		TopeVueltas:     3,
 		TopeProfundidad: 2,
 		TopeAbiertos:    10,
-		OKSecretarias:   true,
-		Scrub:           func(s string) string { return s },
+		OKDeSecretarias: true,
+		Scrub:           func(s string) (string, error) { return s, nil },
 	}
 }
 

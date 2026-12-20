@@ -193,3 +193,39 @@ func TestLosPeligrososEstanMarcados(t *testing.T) {
 		}
 	}
 }
+
+// Los frenos de los encargos existen con sus valores y rangos; apagar el OK de
+// las secretarias figura como lo que es: aflojar el sistema.
+func TestParametrosNuevos(t *testing.T) {
+	s := Defaults()
+	enteros := []struct {
+		clave         string
+		def, min, max int
+	}{
+		{"encargos.tope_vueltas", 3, 1, 20},
+		{"encargos.tope_profundidad", 2, 0, 10},
+		{"encargos.tope_abiertos", 10, 1, 200},
+	}
+	for _, c := range enteros {
+		d, ok := porClave[c.clave]
+		if !ok {
+			t.Fatalf("%s no existe", c.clave)
+		}
+		if d.Tipo != TEntero || d.Min != c.min || d.Max != c.max || s.Entero(c.clave) != c.def {
+			t.Errorf("%s: %+v valor %d", c.clave, d, s.Entero(c.clave))
+		}
+		if d.Afloja {
+			t.Errorf("%s no debería marcarse como afloja", c.clave)
+		}
+		if s.Poner(c.clave, c.min-1, "test") == nil || s.Poner(c.clave, c.max+1, "test") == nil {
+			t.Errorf("%s aceptó un valor fuera de rango", c.clave)
+		}
+	}
+	d, ok := porClave["encargos.ok_de_secretarias"]
+	if !ok || d.Tipo != TBooleano || !s.Bool("encargos.ok_de_secretarias") {
+		t.Fatalf("ok_de_secretarias: %+v", d)
+	}
+	if !d.Afloja {
+		t.Error("apagar ok_de_secretarias tiene que figurar como afloja")
+	}
+}

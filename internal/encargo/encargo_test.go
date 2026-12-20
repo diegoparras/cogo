@@ -463,9 +463,9 @@ func TestReabrirArchivoRecalculaIgual(t *testing.T) {
 	l.Entregar(obrero, e.ID, Entrega{Resultado: "listo", Enlaces: []string{"a", "b"}})
 	l.Devolver(pedidor, e.ID, "falta")
 	crear(t, l, "cualquiera")
-	antes := l.Listar(Filtro{Que: "todos"})
+	antes, _ := l.Listar(Filtro{Que: "todos"})
 	l2 := abrirConReloj(dir)
-	despues := l2.Listar(Filtro{Que: "todos"})
+	despues, _ := l2.Listar(Filtro{Que: "todos"})
 	if !reflect.DeepEqual(antes, despues) {
 		t.Fatalf("difiere:\n%+v\n%+v", antes, despues)
 	}
@@ -530,7 +530,11 @@ func TestListarFiltros(t *testing.T) {
 	l.Cancelar(pedidor, c.ID, "no")
 	ids := func(fs Filtro) []int {
 		var out []int
-		for _, e := range l.Listar(fs) {
+		lista, err := l.Listar(fs)
+		if err != nil {
+			t.Fatalf("listar: %v", err)
+		}
+		for _, e := range lista {
 			out = append(out, e.ID)
 		}
 		return out
@@ -577,7 +581,7 @@ func TestErrorDeLecturaSePropaga(t *testing.T) {
 	if _, err := l.Tomar(obrero, 1); err == nil || errors.Is(err, ErrNoExiste) {
 		t.Fatalf("tomar: %v", err)
 	}
-	if got := l.Listar(Filtro{Que: "todos"}); len(got) != 0 {
-		t.Fatalf("listar: %v", got)
+	if got, err := l.Listar(Filtro{Que: "todos"}); err == nil || len(got) != 0 {
+		t.Fatalf("listar: %v %v", got, err)
 	}
 }

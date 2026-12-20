@@ -16,19 +16,21 @@
 // estado adentro y recién ahí deciden y escriben; así dos agentes que toman a
 // la vez nunca quedan los dos de dueños (cada oficina es un solo proceso).
 //
-// El paquete es puro: no conoce el MCP, la web ni los tokens. Los topes y el
-// OK de secretarias (reglas de la reina) los pone la tarea siguiente por
+// El paquete es puro: no conoce el MCP, la web ni los tokens. Los topes, el OK
+// de secretarias y el scrub de secretos (las reglas de la reina) se ponen con
 // ConReglas.
 package encargo
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -156,12 +158,12 @@ func (l *Libro) Ver(id int) (Encargo, error) {
 }
 
 // Listar devuelve los encargos que cumplen el filtro, por número.
-func (l *Libro) Listar(f Filtro) []Encargo {
+func (l *Libro) Listar(f Filtro) ([]Encargo, error) {
 	l.mu.Lock()
 	todos, err := l.plegar()
 	l.mu.Unlock()
 	if err != nil {
-		return []Encargo{}
+		return nil, err
 	}
 	ids := make([]int, 0, len(todos))
 	for id := range todos {
@@ -197,15 +199,27 @@ func (l *Libro) Listar(f Filtro) []Encargo {
 		}
 		out = append(out, *e)
 	}
-	return out
+	return out, nil
 }
 
 // ------------------------------------------------------------- operaciones
 
-// Crear abre un encargo. Queda pedido, o esperando OK si `NecesitaOK`.
+// Crear abre un encargo. Queda pedido, o esperando OK si `NecesitaOK`, si lo
+// pide un agente que no es un experto de la casa (con OKDeSecretarias) o si el
+// hijo pasa el tope de profundidad.
 func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
-	titulo := strings.TrimSpace(n.Titulo)
-	pedido := strings.TrimSpace(n.Pedido)
+	if quien.ID == "" {
+		return Encargo{}, ErrInvalido{"falta quién lo pide"}
+	}
+	titulo, err := l.limpiar(n.Titulo)
+	if err != nil {
+		return Encargo{}, err
+	}
+	pedido, err := l.limpiar(n.Pedido)
+	if err != nil {
+		return Encargo{}, err
+	}
+	proyecto := strings.TrimSpace(n.Proyecto)
 	switch {
 	case titulo == "":
 		return Encargo{}, ErrInvalido{"el título no puede estar vacío"}
@@ -218,16 +232,65 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 	case !paraValido(n.Para):
 		return Encargo{}, ErrInvalido{"el destinatario debe ser token:<nombre>, rol:experto, rol:secretaria o cualquiera"}
 	}
+	if err := campoCorto(n.Para, "el destinatario", MaxCampo); err != nil {
+		return Encargo{}, err
+	}
+	if err := campoCorto(proyecto, "el proyecto", MaxCampo); err != nil {
+		return Encargo{}, err
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	todos, err := l.plegar()
 	if err != nil {
 		return Encargo{}, err
 	}
-	if n.Padre != 0 {
-		if _, ok := todos[n.Padre]; !ok {
+	r := l.reglas
+	if n.Para == quien.ID {
+		return Encargo{}, ErrInvalido{"nadie se encarga algo a sí mismo"}
+	}
+	padre := n.Padre
+	switch {
+	case quien.Persona:
+		if padre != 0 {
+			if _, ok := todos[padre]; !ok {
+				return Encargo{}, ErrInvalido{"el encargo padre no existe"}
+			}
+		}
+	case padre != 0:
+		p, ok := todos[padre]
+		if !ok {
 			return Encargo{}, ErrInvalido{"el encargo padre no existe"}
 		}
+		if p.Estado != EnCurso || p.Dueno != quien.ID {
+			return Encargo{}, ErrInvalido{fmt.Sprintf("el encargo padre #%d no es uno que tengas en curso", padre)}
+		}
+	default:
+		mios := enCursoDe(todos, quien.ID)
+		switch len(mios) {
+		case 0:
+		case 1:
+			padre = mios[0]
+		default:
+			return Encargo{}, ErrInvalido{"tenés varios encargos en curso (" + numeros(mios) + "): indicá cuál es el padre"}
+		}
+	}
+	if !quien.Persona && r.TopeAbiertos > 0 {
+		abiertos := 0
+		for _, e := range todos {
+			if e.De == quien.ID && !esFinal(e.Estado) {
+				abiertos++
+			}
+		}
+		if abiertos >= r.TopeAbiertos {
+			return Encargo{}, ErrInvalido{fmt.Sprintf("ya tenés %d encargos abiertos pedidos (el tope es %d): esperá a que se cierre alguno", abiertos, r.TopeAbiertos)}
+		}
+	}
+	esperaOK := n.NecesitaOK
+	if padre != 0 && profundidad(todos, padre)+1 > r.TopeProfundidad {
+		esperaOK = true
+	}
+	if r.OKDeSecretarias && !quien.Persona && !(quien.Rol == "experto" && !quien.Afuera) {
+		esperaOK = true
 	}
 	id := 1
 	for k := range todos {
@@ -236,7 +299,7 @@ func (l *Libro) Crear(quien Actor, n NuevoEncargo) (Encargo, error) {
 		}
 	}
 	ev := evento{Tipo: evCreado, ID: id, Quien: quien.ID, Titulo: titulo, Pedido: pedido,
-		Proyecto: strings.TrimSpace(n.Proyecto), Para: n.Para, Padre: n.Padre, EsperaOK: n.NecesitaOK, Cuando: l.ahora()}
+		Proyecto: proyecto, Para: n.Para, Padre: padre, EsperaOK: esperaOK, Cuando: l.ahora()}
 	if err := l.escribir(ev); err != nil {
 		return Encargo{}, err
 	}
@@ -280,7 +343,10 @@ func (l *Libro) Soltar(quien Actor, id int) (Encargo, error) {
 
 // Comentar: quien lo pidió, el dueño y las personas de la oficina.
 func (l *Libro) Comentar(quien Actor, id int, texto string) (Encargo, error) {
-	texto = strings.TrimSpace(texto)
+	texto, err := l.limpiar(texto)
+	if err != nil {
+		return Encargo{}, err
+	}
 	return l.mutar(id, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
@@ -297,7 +363,29 @@ func (l *Libro) Comentar(quien Actor, id int, texto string) (Encargo, error) {
 
 // Entregar: el dueño entrega el resultado.
 func (l *Libro) Entregar(quien Actor, id int, ent Entrega) (Encargo, error) {
-	ent.Resultado = strings.TrimSpace(ent.Resultado)
+	if quien.ID == "" {
+		return Encargo{}, ErrInvalido{"falta quién entrega"}
+	}
+	resultado, err := l.limpiar(ent.Resultado)
+	if err != nil {
+		return Encargo{}, err
+	}
+	ent.Resultado = resultado
+	if len(ent.Enlaces) > MaxEnlaces {
+		return Encargo{}, ErrInvalido{fmt.Sprintf("hay más de %d enlaces", MaxEnlaces)}
+	}
+	enlaces := make([]string, 0, len(ent.Enlaces))
+	for _, en := range ent.Enlaces {
+		en, err := l.limpiar(en)
+		if err != nil {
+			return Encargo{}, err
+		}
+		if err := campoCorto(en, "el enlace", MaxEnlace); err != nil {
+			return Encargo{}, err
+		}
+		enlaces = append(enlaces, en)
+	}
+	ent.Enlaces = enlaces
 	return l.mutar(id, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
@@ -334,7 +422,10 @@ func (l *Libro) Aceptar(quien Actor, id int) (Encargo, error) {
 
 // Devolver: vuelve a en curso con el mismo dueño y una vuelta más.
 func (l *Libro) Devolver(quien Actor, id int, motivo string) (Encargo, error) {
-	motivo = strings.TrimSpace(motivo)
+	motivo, err := l.limpiar(motivo)
+	if err != nil {
+		return Encargo{}, err
+	}
 	return l.mutar(id, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
@@ -348,13 +439,18 @@ func (l *Libro) Devolver(quien Actor, id int, motivo string) (Encargo, error) {
 		if err := textoValido(motivo, "el motivo"); err != nil {
 			return evento{}, err
 		}
-		return evento{Tipo: evDevuelto, Quien: quien.ID, Texto: motivo}, nil
+		// La devolución que pasa el tope de vueltas espera el OK del titular.
+		pasa := e.Vueltas+1 > l.reglas.TopeVueltas
+		return evento{Tipo: evDevuelto, Quien: quien.ID, Texto: motivo, EsperaOK: pasa}, nil
 	})
 }
 
 // Cancelar: desde cualquier estado que no sea final.
 func (l *Libro) Cancelar(quien Actor, id int, motivo string) (Encargo, error) {
-	motivo = strings.TrimSpace(motivo)
+	motivo, err := l.limpiar(motivo)
+	if err != nil {
+		return Encargo{}, err
+	}
 	return l.mutar(id, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
@@ -388,7 +484,10 @@ func (l *Libro) Aprobar(quien Actor, id int) (Encargo, error) {
 
 // Rechazar (titular): lo que esperaba OK pasa a cancelado.
 func (l *Libro) Rechazar(quien Actor, id int, motivo string) (Encargo, error) {
-	motivo = strings.TrimSpace(motivo)
+	motivo, err := l.limpiar(motivo)
+	if err != nil {
+		return Encargo{}, err
+	}
 	return l.mutar(id, func(e *Encargo) (evento, error) {
 		if esFinal(e.Estado) {
 			return evento{}, ErrFinal
@@ -431,14 +530,88 @@ func (l *Libro) Reasignar(quien Actor, id int, para string) (Encargo, error) {
 		if !quien.Titular {
 			return evento{}, ErrNoPuede
 		}
+		if quien.ID == "" {
+			return evento{}, ErrInvalido{"falta quién reasigna"}
+		}
 		if !paraValido(para) {
 			return evento{}, ErrInvalido{"el destinatario debe ser token:<nombre>, rol:experto, rol:secretaria o cualquiera"}
+		}
+		if err := campoCorto(para, "el destinatario", MaxCampo); err != nil {
+			return evento{}, err
+		}
+		if para == e.De {
+			return evento{}, ErrInvalido{"nadie se encarga algo a sí mismo"}
 		}
 		return evento{Tipo: evReasignad, Quien: quien.ID, Para: para}, nil
 	})
 }
 
 // ---------------------------------------------------------------- por dentro
+
+// limpiar recorta un texto y lo pasa por el scrub de las reglas. Si el scrub
+// falla, falla la operación: ante la duda, no se guarda.
+func (l *Libro) limpiar(s string) (string, error) {
+	l.mu.Lock()
+	scrub := l.reglas.Scrub
+	l.mu.Unlock()
+	s = strings.TrimSpace(s)
+	if scrub == nil {
+		return s, nil
+	}
+	out, err := scrub(s)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// campoCorto vale para los nombres y enlaces: un máximo de caracteres y nada
+// de caracteres de control.
+func campoCorto(s, que string, max int) error {
+	if utf8.RuneCountInString(s) > max {
+		return ErrInvalido{fmt.Sprintf("%s pasa de %d caracteres", que, max)}
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return ErrInvalido{que + " tiene caracteres de control"}
+		}
+	}
+	return nil
+}
+
+// enCursoDe devuelve los números de los encargos en curso de un dueño.
+func enCursoDe(todos map[int]*Encargo, dueno string) []int {
+	var ids []int
+	for id, e := range todos {
+		if e.Estado == EnCurso && e.Dueno == dueno {
+			ids = append(ids, id)
+		}
+	}
+	sort.Ints(ids)
+	return ids
+}
+
+func numeros(ids []int) string {
+	p := make([]string, len(ids))
+	for i, id := range ids {
+		p[i] = fmt.Sprintf("#%d", id)
+	}
+	return strings.Join(p, ", ")
+}
+
+// profundidad: sin padre es 0; un hijo, la del padre más uno.
+func profundidad(todos map[int]*Encargo, id int) int {
+	d := 0
+	for i := 0; i < 1000; i++ { // el tope corta cualquier ciclo raro
+		e, ok := todos[id]
+		if !ok || e.Padre == 0 {
+			return d
+		}
+		d++
+		id = e.Padre
+	}
+	return d
+}
 
 func puedeJuzgar(quien Actor, e *Encargo) bool { return quien.Persona || quien.ID == e.De }
 
