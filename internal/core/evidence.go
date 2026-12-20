@@ -385,14 +385,13 @@ func resolveRefPath(ref, root string) (status, path string) {
 		return EvUnchecked, "" // a URL needs the network; COGO stays offline by default
 	case strings.HasPrefix(low, "file://"):
 		if fp := fileURIPath(p); fp != "" {
-			return existsStatus(fp), fp
+			return estadoEncerrado(fp)
 		}
 		return EvUnchecked, ""
 	case filepath.IsAbs(p):
-		return existsStatus(p), p
+		return estadoEncerrado(p)
 	case looksLikePath(p) && root != "":
-		fp := filepath.Join(root, filepath.FromSlash(p))
-		return existsStatus(fp), fp
+		return estadoEncerrado(filepath.Join(root, filepath.FromSlash(p)))
 	default:
 		return EvUnchecked, ""
 	}
@@ -418,6 +417,16 @@ func fileURIPath(raw string) string {
 		p = p[1:]
 	}
 	return filepath.FromSlash(p)
+}
+
+// estadoEncerrado es existsStatus con el encierro por delante: un camino que el
+// encierro no deja pasar se trata como roto y sin camino, así que nadie lo lee
+// (ni para hashearlo, ni para anclarlo, ni para juzgar un cambio).
+func estadoEncerrado(path string) (status, resolved string) {
+	if !permitidaPorEncierro(path) {
+		return EvBroken, ""
+	}
+	return existsStatus(path), path
 }
 
 func existsStatus(path string) string {
