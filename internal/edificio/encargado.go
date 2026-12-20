@@ -65,6 +65,7 @@ type estado struct {
 	ultimo     time.Time     // el último movimiento: prender o soltar
 	caidas     []time.Time
 	problemas  bool
+	zombi      Proceso // un proceso que no murió al apagarlo: mientras viva no se prende otro
 }
 
 // Encargado prende y apaga el proceso de cada oficina. No lee el disco del edificio.
@@ -157,28 +158,34 @@ func (st *estado) tomar() (Proceso, chan struct{}) {
 	return p, st.apagando
 }
 
+// matar apaga el proceso y espera a que termine de verdad (hasta topeTermino), anotando el error con el id. Sin el
+// candado. Devuelve true si sigue vivo.
+func (e *Encargado) matar(id string, p Proceso) (vivo bool) {
+	if err := p.Apagar(e.opt.Gracia); err != nil {
+		log.Printf("edificio: no se pudo apagar la oficina %s: %v", id, err)
+	}
+	espera := time.NewTimer(e.topeTermino)
+	defer espera.Stop()
+	select {
+	case <-p.Termino():
+		return false
+	case <-espera.C:
+		log.Printf("edificio: la oficina %s sigue viva después de apagarla", id)
+		return true
+	}
+}
+
 // apagarTomado apaga el proceso que se sacó con tomar y avisa a los que esperaban. Sin el candado.
 // No avisa que terminó hasta que el proceso terminó de verdad: si no, dos procesos podrían compartir carpeta.
-// Si al vencer el tope sigue vivo, la oficina queda con problemas hasta Reintentar.
+// Si al vencer el tope sigue vivo, queda como zombi y la oficina con problemas hasta que Reintentar lo vea muerto.
 func (e *Encargado) apagarTomado(st *estado, p Proceso, ch chan struct{}) {
 	e.mu.Lock()
 	id := st.o.ID
 	e.mu.Unlock()
-	if err := p.Apagar(e.opt.Gracia); err != nil {
-		log.Printf("edificio: no se pudo apagar la oficina %s: %v", id, err)
-	}
-	vivo := false
-	espera := time.NewTimer(e.topeTermino)
-	select {
-	case <-p.Termino():
-	case <-espera.C:
-		vivo = true
-	}
-	espera.Stop()
+	vivo := e.matar(id, p)
 	e.mu.Lock()
 	if vivo {
-		st.problemas = true
-		log.Printf("edificio: la oficina %s sigue viva después de apagarla", id)
+		st.problemas, st.zombi = true, p
 	}
 	st.apagando = nil
 	e.mu.Unlock()
@@ -299,12 +306,15 @@ func (e *Encargado) hacerLugar(st *estado) (chan struct{}, error) {
 
 // prender arranca el proceso de la oficina (sin el candado) y avisa a los que esperan.
 func (e *Encargado) prender(st *estado, in *intento, o Oficina) (string, string, func(), error) {
-	proc, secreto, err := e.arrancar(o)
+	proc, secreto, zombi, err := e.arrancar(o)
 	e.mu.Lock()
 	st.prendiendo = nil
 	if err != nil {
 		in.err = err
 		e.anotarCaida(st)
+		if zombi != nil {
+			st.problemas, st.zombi = true, zombi
+		}
 		st.enUso--
 	} else {
 		st.proc, st.secreto, st.ultimo = proc, secreto, e.opt.Ahora()
@@ -317,22 +327,26 @@ func (e *Encargado) prender(st *estado, in *intento, o Oficina) (string, string,
 	return proc.Direccion(), secreto, e.soltador(st), nil
 }
 
-func (e *Encargado) arrancar(o Oficina) (Proceso, string, error) {
-	secreto, err := secretoNuevo()
+// arrancar prende el proceso. Si no llega a estar listo lo apaga y espera a que muera; si no muere, lo devuelve
+// como zombi.
+func (e *Encargado) arrancar(o Oficina) (proc Proceso, secreto string, zombi Proceso, err error) {
+	secreto, err = secretoNuevo()
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	proc, err := e.arr.Arrancar(o, secreto)
+	proc, err = e.arr.Arrancar(o, secreto)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), e.opt.Prender)
 	defer cancel()
 	if err := proc.Listo(ctx); err != nil {
-		_ = proc.Apagar(e.opt.Gracia)
-		return nil, "", errors.New("La oficina no llegó a prender: " + err.Error())
+		if e.matar(o.ID, proc) {
+			zombi = proc
+		}
+		return nil, "", zombi, errors.New("La oficina no llegó a prender: " + err.Error())
 	}
-	return proc, secreto, nil
+	return proc, secreto, nil, nil
 }
 
 func esperar(ctx context.Context, ch <-chan struct{}) error {
@@ -438,11 +452,22 @@ func (e *Encargado) Estado(id string) (prendida, conProblemas bool) {
 	return st.proc != nil, st.problemas
 }
 
-// Reintentar limpia las caídas y la marca de problemas: la próxima vez se vuelve a intentar prender.
+// Reintentar limpia las caídas y la marca de problemas: la próxima vez se vuelve a intentar prender. Si quedó un
+// proceso que no murió, primero vuelve a apagarlo y esperarlo; si sigue vivo, la oficina sigue con problemas.
 func (e *Encargado) Reintentar(id string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if st := e.ofs[id]; st != nil {
-		st.caidas, st.problemas = nil, false
+	st := e.ofs[id]
+	if st == nil {
+		e.mu.Unlock()
+		return
 	}
+	z := st.zombi
+	e.mu.Unlock()
+	if z != nil && e.matar(id, z) {
+		return
+	}
+	e.mu.Lock()
+	st.zombi = nil
+	st.caidas, st.problemas = nil, false
+	e.mu.Unlock()
 }

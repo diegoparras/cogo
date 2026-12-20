@@ -113,6 +113,18 @@ func esperarEnUso(t *testing.T, e *Encargado, id string, n int) {
 	}
 }
 
+// esperarApagado espera (con tope) a que el proceso haya recibido el aviso de apagar.
+func esperarApagado(t *testing.T, a *arrancadorFalso, id string) {
+	t.Helper()
+	limite := time.Now().Add(5 * time.Second)
+	for !a.ultimo(id).apagado.Load() {
+		if time.Now().After(limite) {
+			t.Fatal("el proceso no recibió el aviso de apagar")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func nuevoReloj() *relojFalso { return &relojFalso{t: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)} }
 
 func encargadoDePrueba(a Arrancador, r *relojFalso, max int) *Encargado {
@@ -582,9 +594,7 @@ func TestApagarTodasEsperaALaQueSeEstabaApagando(t *testing.T) {
 	s()
 	r.Sumar(20 * time.Minute)
 	go e.Revisar() // la empieza a apagar: el proceso tarda en terminar
-	for !a.ultimo("ana").apagado.Load() {
-		time.Sleep(time.Millisecond)
-	}
+	esperarApagado(t, a, "ana")
 	terminada := make(chan struct{})
 	go func() { e.ApagarTodas(); close(terminada) }()
 	select {
@@ -619,9 +629,7 @@ func TestNoSePrendeDeNuevoHastaQueElViejoTermina(t *testing.T) {
 	_, _, s, _ := e.Usar(context.Background(), of("ana"))
 	s()
 	go e.Apagar("ana")
-	for !a.ultimo("ana").apagado.Load() {
-		time.Sleep(time.Millisecond)
-	}
+	esperarApagado(t, a, "ana")
 	hecho := make(chan error, 1)
 	go func() {
 		_, _, s, err := e.Usar(context.Background(), of("ana"))
@@ -658,4 +666,57 @@ func TestSiElViejoNoTerminaLaOficinaQuedaConProblemas(t *testing.T) {
 	}
 	e.Reintentar("ana")
 	close(a.cierra)
+}
+
+func TestReintentarNoPrendeOtroConElViejoVivo(t *testing.T) {
+	a := &arrancadorFalso{cierra: make(chan struct{})}
+	e := encargadoDePrueba(a, nuevoReloj(), 5)
+	e.topeTermino = 30 * time.Millisecond
+	_, _, s, _ := e.Usar(context.Background(), of("ana"))
+	s()
+	e.Apagar("ana") // el viejo no muere: queda como zombi
+	e.Reintentar("ana")
+	if _, _, _, err := e.Usar(context.Background(), of("ana")); !errors.Is(err, ErrConProblemas) {
+		t.Fatalf("con el viejo vivo quería ErrConProblemas, vino %v", err)
+	}
+	if a.arranques() != 1 {
+		t.Fatalf("no se puede arrancar otro: arranques %d", a.arranques())
+	}
+	close(a.cierra) // el viejo por fin termina
+	e.Reintentar("ana")
+	_, _, s, err := e.Usar(context.Background(), of("ana"))
+	if err != nil {
+		t.Fatalf("muerto el viejo tiene que prender: %v", err)
+	}
+	s()
+	if a.arranques() != 2 {
+		t.Fatalf("arranques: %d", a.arranques())
+	}
+}
+
+func TestArranqueFallidoEsperaAQueElColgadoMuera(t *testing.T) {
+	a := &arrancadorFalso{cierra: make(chan struct{}), listo: func(context.Context) error { return errors.New("no contesta") }}
+	e := NuevoEncargado(a, OpcionesEncargado{Max: 5, Prender: 20 * time.Millisecond, Gracia: time.Second})
+	e.topeTermino = 30 * time.Millisecond
+	if _, _, _, err := e.Usar(context.Background(), of("ana")); err == nil {
+		t.Fatal("tendría que fallar")
+	}
+	if _, malas := e.Estado("ana"); !malas {
+		t.Fatal("con el colgado vivo, la oficina queda con problemas")
+	}
+	e.Reintentar("ana")
+	if _, _, _, err := e.Usar(context.Background(), of("ana")); !errors.Is(err, ErrConProblemas) {
+		t.Fatalf("quería ErrConProblemas, vino %v", err)
+	}
+	if a.arranques() != 1 {
+		t.Fatalf("no se puede arrancar otro con el colgado vivo: %d", a.arranques())
+	}
+	close(a.cierra)
+	a.listo = nil
+	e.Reintentar("ana")
+	if _, _, s, err := e.Usar(context.Background(), of("ana")); err != nil {
+		t.Fatalf("muerto el colgado tiene que prender: %v", err)
+	} else {
+		s()
+	}
 }
