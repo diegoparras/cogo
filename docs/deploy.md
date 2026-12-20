@@ -5,6 +5,7 @@ servidor, o para todo un equipo. Está pensado para que **no tengas que adivinar
 nada** — cada variable, cada volumen, cada modo, explicado en criollo.
 
 > Si solo querés probarlo en 2 minutos, andá directo a **[§2 Local](#2-local-en-tu-compu-2-minutos)**.
+> Si querés varias oficinas, cada una con su gente y sus llaves, mirá **[§17 El edificio](#17-el-edificio-de-oficinas)**.
 > Si querés el detalle del **modelo de amenaza** y el endurecimiento nivel banco,
 > está en **[seguridad.md](seguridad.md)**. Este documento es el operativo completo.
 
@@ -481,3 +482,120 @@ sha256sum -c SHA256SUMS
 > Esto es la respuesta honesta al falso positivo de antivirus: el binario no está
 > firmado con un cert de Windows/Apple (cuesta plata), pero **sí** con Sigstore,
 > que es verificable por cualquiera y prueba el origen.
+
+---
+
+## 17. El edificio de oficinas
+
+Desde la 0.3.0, COGO puede correr como un **edificio**: un solo servicio con varias **oficinas**, cada una con su
+vault, sus notas, su motor y sus llaves. Las personas entran con Lockatus y la portería las deja pasar sólo a las
+oficinas donde están. **`cogo serve` sigue siendo el de siempre**: si no querés un edificio, no cambia nada.
+
+### Cómo se arranca
+
+```
+cogo edificio --http :8080
+```
+
+- `--http` es dónde escucha la portería (por defecto `:8080`).
+- `--dir` es la carpeta del edificio (por defecto `/edificio`).
+- La portería es el único proceso que se publica. Cada oficina es un `cogo serve --detras-de-porteria` que la
+  portería prende sola, escuchando sólo en loopback; nadie le habla directo.
+- Hace falta entrar con Lockatus (`AUTH_MODE=federado` y `LOCKATUS_*`), con `COGO_MCP_TOKEN`, o con las dos. Con
+  `COGO_ADMINS` vacía no arranca y te lo dice.
+
+### El volumen `/edificio`
+
+Un volumen nuevo, aparte del `/vault` de siempre. Es la carpeta de la portería:
+
+| Archivo o carpeta | Qué tiene |
+|---|---|
+| `personas.json` | quién está en el edificio |
+| `oficinas.json` | las oficinas, con sus titulares y miembros |
+| `llaves.json` | las llaves de todas las oficinas (sólo el hash del secreto) |
+| `vinculos.json` | los vínculos entre oficinas |
+| `auditoria.jsonl` | lo que pasa en la portería |
+| `migrado.json` | la marca de que el paso desde el COGO de hoy ya terminó (ver abajo) |
+| `oficinas/<id>/` | el vault de cada oficina nueva |
+| `cerradas/<id>-<fecha>/` | las oficinas cerradas, durante sus 30 días |
+
+Lo de cada oficina sigue en su `.cogo/`, como hoy. Lo único que sale de ahí son las llaves: pasan a la portería.
+Respaldá `/edificio` igual que `/vault`.
+
+### Variables
+
+| Variable | Default | Qué hace |
+|---|---|---|
+| `COGO_ADMINS` | — (obligatoria) | los correos, separados por coma, de quienes administran el edificio. |
+| `COGO_DUENO_DEL_VAULT` | el primer correo de `COGO_ADMINS` | de quién es el `/vault` de hoy. Hace falta sólo si hay más de un administrador y el vault no es del primero. Tiene que ser uno de `COGO_ADMINS`. |
+| `COGO_EDIFICIO_MAX_PRENDIDAS` | `20` | cuántas oficinas pueden estar prendidas a la vez. Al llegar al tope se apaga la que lleva más tiempo quieta (nunca una «siempre prendida»); si todas están trabajando, el pedido recibe 503 con `Retry-After: 5`. |
+| `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Si esa carpeta no existe, no se migra nada. |
+| `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina de Diego como hoy (por `/mcp` y por `/api/`, también `cogo run`), y en `/edificio/api` hace lo mismo que un administrador, nada más. |
+
+Las oficinas se apagan solas tras 15 minutos sin pedidos. El proceso de una oficina nueva no recibe las claves del
+contenedor: sólo `PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR` y su carpeta. Así una oficina no gasta el modelo,
+Jev ni GitHub de otra; el modelo de cada una se configura en su panel. La excepción es la oficina del vault de hoy,
+que hereda todo el entorno menos el del login y el del edificio (`COGO_MCP_TOKEN`, `AUTH_MODE`, `LOCKATUS_*`,
+`SECRET_KEY`, `COOKIE_SECURE`, `COGO_TRUSTED_PROXIES`, `COGO_ALLOW_INSECURE`, `COGO_ADMINS`, `COGO_EDIFICIO_*`):
+conserva su modelo, Jev, GitHub y raíz de evidencia exactamente como estaban.
+
+### El paso desde el COGO de hoy (migración)
+
+La primera vez que `cogo edificio` arranca y no encuentra la marca `migrado.json` en `/edificio`, hace esto solo:
+
+1. da de alta a cada correo de `COGO_ADMINS`;
+2. arma la oficina personal del dueño del vault apuntando a `/vault` (no mueve ni copia nada) y con el entorno heredado;
+3. copia cada llave de `/vault/.cogo/tokens.json` como llave de esa oficina: mismo secreto (mismo hash), nombre,
+   vencimiento y solo lectura, con alcance vacío (todas las herramientas) y creada por el dueño. Si dos llaves tenían el
+   mismo nombre, a la segunda se le agrega « (2)» y queda anotado en la auditoría; las dos siguen entrando;
+4. anota todo en la auditoría de la portería y, al final, escribe `migrado.json`.
+
+Con la marca, no vuelve a hacer nada. Si el proceso se corta a la mitad, la marca no está y la próxima vez completa lo
+que falte sin duplicar (una llave revocada no resucita). La marca y no `oficinas.json` es lo que cuenta, porque
+deshacer o vencer una oficina también escribe `oficinas.json`.
+
+**Un cambio chico:** el vencimiento de las llaves migradas pasa a contarse por **día UTC** (una llave que vence el
+`2026-12-31` entra hasta el final de ese día en UTC). Antes se contaba por día local.
+
+**Si `cogo edificio` no arranca en la migración**, el error dice qué falta:
+
+- *«el edificio ya tiene cosas pero no la oficina del vault de hoy ni la marca de migración»*: pasa si el edificio
+  arrancó una vez sin el vault (por ejemplo, `/vault` todavía no estaba montado y se dieron de alta personas) y después
+  se montó el vault. La portería no sabe qué falta y se niega a adivinar. Si lo que hay en `/edificio` no importa
+  (una prueba), parala, guardá una copia de la carpeta y vaciala, montá `/vault` y volvé a arrancar. Si ya hay cosas
+  que importan, no lo toques a mano: guardá la copia y pedí ayuda.
+- *«el dueño del vault … tiene que estar entre los administradores»*: `COGO_DUENO_DEL_VAULT` (o el primer correo de
+  `COGO_ADMINS`) no está en `COGO_ADMINS`. Corregí la variable.
+- *«… tiene que ser un correo»*: al dueño le falta la `@`. Corregí `COGO_DUENO_DEL_VAULT` o `COGO_ADMINS`.
+- *«… tokens.json está roto»*: el archivo de llaves de hoy no se puede leer. Arreglalo (o sacalo, si ya no querés esas
+  llaves) y volvé a arrancar. La portería no sigue sin las llaves: dejaría a tus agentes afuera sin avisar.
+- *«… no es una carpeta»* o una ruta que no se puede mirar: revisá `COGO_VAULT`. Si no existe, o no es una carpeta,
+  se avisa en el log y no se migra nada (el edificio arranca vacío).
+
+`tokens.json` y el vault **no se tocan nunca**: la migración sólo los lee.
+
+### Cómo volver atrás
+
+Cambiá el comando de vuelta a `serve --http :8080` con el **mismo volumen `/vault`**. Ahí está todo como estaba: las
+notas y el `tokens.json` de siempre. Lo que se pierde son las llaves creadas en el edificio después del cambio (las
+migradas siguen en `tokens.json`) y, si no montás `/edificio`, las oficinas nuevas.
+
+### Lo que ve quien administra el edificio
+
+- **Por la web,** quien administra el edificio no entra a ninguna oficina en la que no está. Ve de cada una nombre,
+  tipo, titulares, cantidad de miembros, tamaño y estado, y ve todos los vínculos. Los vínculos dicen quién se relaciona
+  con quién, así que son sensibles.
+- **En el disco, puede leer todo.** Los vaults son Markdown sin cifrar, como hoy. Quien administra el servidor lee
+  cualquier oficina, incluida la compartida y la personal de otra persona.
+- **De SecretarIA no hay nada legible,** por el diseño del cerebro: sólo ids, fechas, tipos, colores y pruebas que
+  apuntan a SecretarIA.
+- **Lo que escriben Claude Code, Codex u otros agentes sí es legible.**
+- **Lo que se borra deja rastro.** El journal de cada oficina es de sólo agregar: una nota borrada sale del vault, pero
+  queda que existió.
+- **Una oficina cerrada se puede leer en el disco durante sus 30 días.**
+
+### Ver el hall en local, sin Lockatus
+
+`scripts/hall-local.sh` levanta un edificio con datos de ejemplo en el docker de WSL, para mirar el hall en el
+navegador. Usa una compilación con la etiqueta `hall_local` que trae una entrada de mentira (se elige a Diego, Ana o
+Bruno sin contraseña). **Sólo para mirar en local: nunca en producción.** El binario de verdad no trae esa entrada.

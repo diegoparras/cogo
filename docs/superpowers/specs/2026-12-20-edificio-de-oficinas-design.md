@@ -205,7 +205,9 @@ Jev. Lo único que sale de ahí es `tokens.json`: las llaves pasan a la porterí
   compartida. Así la oficina personal, que es donde vive la SecretarIA de cada uno, nunca tiene a otra persona adentro.
 - **Compartida:**
   - cualquier persona del edificio la abre desde el hall y queda como titular;
-  - una titular invita a otras personas del edificio, eligiéndolas de la lista;
+  - una titular invita a otras personas del edificio escribiendo su correo, no eligiéndolas de una lista;
+    Corregido el 20/12 al construirlo: se escribe el correo en vez de elegir de una lista, para no mostrarle a cada
+    titular todos los correos del edificio.
   - la invitación espera en el hall de la invitada, que la acepta o la rechaza;
   - la invitada entra como miembro, y una titular la puede pasar a titular o volver a miembro;
   - puede haber varias titulares.
@@ -371,6 +373,10 @@ relativos a la oficina en la que está, tomados de `<base>` o de un dato de la p
   - cortado: lo cortó cualquiera de las dos.
 
   Todo queda en la auditoría de la portería.
+- **El nombre de la otra oficina se ve recién cuando el vínculo se acepta.** Antes, sólo su dirección.
+
+  Corregido el 20/12 al construirlo: así quien propone o recibe un vínculo no se entera del nombre de una oficina que
+  todavía no aceptó nada.
 - **Cada oficina ve sólo sus vínculos.** Quien administra el edificio ve todos (sección 7.10).
 - **Para qué sirve en esta vuelta:** es el permiso para que las dos oficinas se pidan cosas. Los encargos entre oficinas
   lo van a usar. Por ahora no se expone por MCP.
@@ -449,7 +455,7 @@ Dicho tal cual, para el hall y para la guía de instalación:
 
 ### 7.11 El paso desde el COGO de hoy
 
-Lo hace `cogo edificio` la primera vez que arranca y no encuentra `/edificio/oficinas.json`:
+Lo hace `cogo edificio` la primera vez que arranca y no encuentra la marca `migrado.json` en `/edificio`:
 1. Crea la persona de cada correo de `COGO_ADMINS`.
 2. Crea la oficina personal de Diego apuntando a `/vault`, con `hereda_entorno`. Diego es el primer correo de
    `COGO_ADMINS`; si hay más de uno, el que lo arma lo decide con una variable, `COGO_DUENO_DEL_VAULT`.
@@ -463,7 +469,13 @@ Lo hace `cogo edificio` la primera vez que arranca y no encuentra `/edificio/ofi
 4. No borra ni cambia `tokens.json`, para que volver a `cogo serve` siga andando (sección 9).
 5. Anota todo en la auditoría de la portería.
 
-Si `oficinas.json` existe, no hace nada de esto.
+Si ya está la marca `migrado.json`, no hace nada de esto.
+
+Corregido el 20/12 al construirlo: «ya migrado» no se decide por la existencia de `oficinas.json` sino por la marca
+`migrado.json`, que se escribe después de que la migración salió bien. El motivo: el deshacer y el vencimiento escriben
+`oficinas.json` aunque no haya habido migración. Sin la marca y con algo a medias (un corte en medio de guardar),
+completa lo que falte sin duplicar nada, y una llave revocada no resucita. Sin la marca, con cosas en el edificio y sin
+la oficina del vault de hoy, no arranca y lo explica.
 
 ### 7.12 Lo que no cambia en las herramientas
 
@@ -506,7 +518,10 @@ sabe que está en un edificio, salvo por el modo `--detras-de-porteria`.
 - la migración:
   - con un `tokens.json` con nombres repetidos, las dos llaves siguen entrando;
   - no toca `tokens.json`;
-  - si `oficinas.json` existe, no hace nada.
+  - si está la marca `migrado.json`, no hace nada;
+  - sin la marca y con algo a medias, completa sin duplicar.
+
+  Corregido el 20/12 al construirlo: la prueba es sobre la marca `migrado.json`, no sobre `oficinas.json` (ver 7.11).
 
 **Prender y apagar** (con un proceso falso):
 - varios pedidos juntos prenden una sola vez;

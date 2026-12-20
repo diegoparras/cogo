@@ -62,6 +62,43 @@ acota lo que pueden hacer aunque tengan escritura:
 - **El id de una nota se valida al escribir**: letras, números, `-`, `_`, `.`;
   nunca `..` ni separadores. Un `id: "../../x"` escribía fuera del vault.
 
+## El edificio de oficinas (`cogo edificio`)
+
+En el modo edificio hay una **portería** que atiende el puerto público y varias **oficinas**, cada una un
+`cogo serve --detras-de-porteria` que escucha sólo en loopback. Cómo se instala está en [deploy.md §17](deploy.md#17-el-edificio-de-oficinas); esto es lo que
+protege cada pieza.
+
+- **Cada oficina confía sólo en la portería.** La portería le inventa a cada proceso un secreto nuevo al prenderlo
+  (llega por la variable `COGO_PORTERIA_SECRETO`, nunca por la línea de comandos). La oficina rechaza con 401 todo pedido que no
+  lo traiga, comparado en tiempo constante. El panel de llaves de la oficina no existe (404): las llaves viven en la portería.
+- **Los encabezados `X-Cogo-*` que manda el cliente se borran** al entrar, sin distinguir mayúsculas, y también se
+  descartan los trailers. Sólo la portería los pone después: quién es (`token:<nombre>` o `user:<correo>`), si es de
+  solo lectura y si es titular. Una llave nunca es titular, así que no administra ni en su oficina. Un miembro tampoco
+  administra: no toca parámetros, modelo, raíces de evidencia, auditoría, export, borrado para siempre ni el mandato.
+- **Una llave es de una sola oficina,** que no cambia. En otra da 403; vencida o revocada, 401. Las llaves entran sólo
+  por `/mcp`; en `/api/` y en el hall dan 403.
+- **El alcance por herramienta lo decide la portería,** leyendo el pedido MCP igual que lo lee la oficina. Lo que no
+  entiende lo rechaza (falla cerrado), y una herramienta fuera del alcance se rechaza antes de llegar a la oficina y
+  queda en la auditoría de la portería.
+- **Los caminos se encierran.** Se rechazan (404) los que traen `..`, `.`, `\`, `%2f`, `%5c` o caracteres de control,
+  y un `/o/<id>` con trampa ni siquiera mira el disco.
+- **Cada oficina lee sólo su carpeta.** Una prueba citada con una ruta (`file://`, absoluta o con `..`) se resuelve
+  sólo si cae dentro de la carpeta de la oficina; si cae afuera, queda rota sin leer el archivo. Las raíces de evidencia
+  que agrega una titular tienen que estar dentro de la oficina. La oficina del vault de hoy no puede leer la carpeta del
+  edificio.
+- **Cada oficina recibe sólo lo permitido del entorno** (`PATH`, `HOME`, `TZ`, `COGO_AUDIT_MAX`, `COGO_MOTOR`, su
+  carpeta y su secreto): no ve las claves del modelo, de Jev ni de GitHub de las demás. La del vault de hoy hereda todo
+  menos el login y el edificio.
+- **Todas las oficinas comparten origen** (mismo dominio y puerto, distinto `/o/<id>/`). Por eso el visor que sirve
+  cada oficina es de confianza: lo escribe COGO, no las personas, y todo texto que viene de una persona o de un agente
+  se pinta como texto, nunca como HTML. Una oficina no debe servir contenido ajeno como página.
+- **Lo que ve quien administra el edificio:** nombres, tipos, titulares, cantidad de miembros, tamaños, estado, todos
+  los vínculos y la auditoría de la portería. **Nunca el contenido de las notas** por la web. En el disco, quien administra el
+  servidor puede leer todo (los vaults son Markdown sin cifrar); el detalle está en [deploy.md §17](deploy.md#lo-que-ve-quien-administra-el-edificio).
+- **Solo lectura se arregló en la 0.3.0.** Hasta la 0.2.1, un token de solo lectura podía escribir con un pedido MCP
+  armado a mano. Ahora el pedido se lee de una sola manera, la misma en la portería y en la oficina, y todo lo
+  ambiguo (lotes, claves repetidas, algo después del primer valor) se rechaza.
+
 ## Fail-safe
 
 COGO **se niega a arrancar** en una interfaz pública (`0.0.0.0` / `:puerto`) si

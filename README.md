@@ -121,6 +121,8 @@ cogo init && cogo serve -http 127.0.0.1:8080 -vault ./vault
 ```
 </details>
 
+> **Edificio (0.3.0):** `cogo edificio` runs several offices, each with its own vault and keys, behind one login; `cogo serve` stays exactly as it was. See [the deploy guide](docs/deploy.md#17-el-edificio-de-oficinas).
+
 ## Connect it to your agent
 
 COGO speaks **MCP** over stdio (local) and Streamable HTTP (remote), so any MCP client works —
