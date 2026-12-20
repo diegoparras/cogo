@@ -757,7 +757,10 @@ function initTabs() {
 
 // applyHash abre la vista (o el panel) que pide el fragmento de la URL, para que
 // un link como .../#guard o .../#leases lleve directo ahí.
-const HASH_PANELS = { repo: () => openRepo(null), leases: openLeases, audit: openAudit, tokens: openTokens, trash: openTrash, instrucciones: openAgents, evroots: openEvidenceRoots };
+// Bajo /o/<id>/ (una oficina del edificio) no hay #tokens: las llaves viven en la portería.
+const ENOFICINA = new URL(document.baseURI).pathname.startsWith("/o/");
+const HASH_PANELS = { repo: () => openRepo(null), leases: openLeases, audit: openAudit, trash: openTrash, instrucciones: openAgents, evroots: openEvidenceRoots };
+if (!ENOFICINA) HASH_PANELS.tokens = openTokens;
 // Nombres viejos que siguen andando: la pestaña de agentes se llamó `pack`
 // cuando todavía mostraba el pack de contexto. Un #pack compartido de antes se
 // reescribe a #agents (con replaceState, para no ensuciar el historial).
@@ -3636,8 +3639,9 @@ function showTokenGate(withLockatusBack) {
     return; // el overlay ya cubre la pantalla: nunca se ve la cromía detrás
   }
   // Detrás de la portería las llaves viven en la portería (acá /api/tokens da
-  // 404): el panel «Conexiones MCP» no tiene nada que mostrar.
-  if (me.mode === "porteria") $("#tokensBtn").classList.add("hidden");
+  // 404). /auth/me lo contesta la portería, no la oficina, así que la oficina se
+  // reconoce por su base (/o/<id>/), no por me.mode.
+  if (ENOFICINA) $("#tokensBtn").classList.add("hidden");
   if (me.mode === "federated" && me.authenticated) {
     $("#menuUser").textContent = me.name ? (me.name + " · " + me.email) : me.email;
     $("#menuUser").classList.remove("hidden");

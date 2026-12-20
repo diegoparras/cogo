@@ -77,3 +77,30 @@ func TestAppJsSinApiAbsoluta(t *testing.T) {
 		}
 	}
 }
+
+// Los recursos del visor no pueden pedirse a la raíz: bajo /o/<id>/ irían a la
+// portería. Las url() de un CSS se resuelven contra el CSS, no contra <base>.
+func TestAssetsSinVendorAbsoluto(t *testing.T) {
+	for _, f := range []string{"assets/fonts.css", "assets/index.html", "assets/app.css", "assets/escriba-ui.css"} {
+		b, err := assetsFS.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "/vendor/") && (strings.Contains(string(b), `"/vendor/`) || strings.Contains(string(b), `'/vendor/`) || strings.Contains(string(b), "(/vendor/")) {
+			t.Errorf("%s pide /vendor/ absoluto", f)
+		}
+	}
+}
+
+// La oficina se reconoce por la base del documento, no por me.mode: /auth/me lo
+// contesta la portería y nunca trae mode "porteria".
+func TestOficinaSeReconocePorLaBase(t *testing.T) {
+	b, _ := assetsFS.ReadFile("assets/app.js")
+	js := string(b)
+	if !strings.Contains(js, "document.baseURI") {
+		t.Error("app.js debe reconocer la oficina por document.baseURI")
+	}
+	if strings.Contains(js, `me.mode === "porteria"`) {
+		t.Error("me.mode no sirve: /auth/me lo contesta la portería")
+	}
+}
