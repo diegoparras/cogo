@@ -236,13 +236,15 @@
   }
   function guardarPag(id, p) { try { localStorage.setItem('cogo.hall.pag.' + id, JSON.stringify(p)); } catch (_) { /* nada */ } }
 
-  // tabla({id, cols:[{k, t, celda(fila), texto(fila), orden(fila), sin}], filas, vacio, filtro})
-  // «celda» arma lo que se ve; «texto» es lo que se filtra y se ordena por defecto.
+  // tabla({id, cols:[{k, t, celda(fila), texto(fila), orden(fila), sin}], filas, vacio, filtro, tarjeta})
+  // «celda» arma lo que se ve; «texto» es lo que se filtra y se ordena por defecto. Con «tarjeta(fila)» en lugar de
+  // una tabla se arma una lista de tarjetas (los agentes), con el mismo filtro y el mismo paginador; las columnas
+  // sólo dicen qué texto se filtra.
   function tabla(opc) {
     const st = E.tablas[opc.id] || (E.tablas[opc.id] = { pagina: 1, ord: opc.ordenInicial || null, q: '' });
     const filtrable = opc.filtro !== false && opc.cols.some((c) => c.texto);
     const cabeza = h('tr');
-    const cuerpo = h('tbody');
+    const cuerpo = opc.tarjeta ? h('div', { class: 'tarjetas' }) : h('tbody');
     const pie = h('div', { class: 'paginador' });
     let caja = null; // la tabla armada: se usa para devolverle el foco al control que se tocó
 
@@ -267,6 +269,7 @@
     }
 
     function pintarCabeza() {
+      if (opc.tarjeta) return;
       cabeza.replaceChildren(...opc.cols.map((c) => {
         if (c.sin || (!c.texto && !c.orden)) return h('th', { scope: 'col', class: 'sin-orden' }, c.t);
         const activa = st.ord && st.ord.k === c.k;
@@ -296,8 +299,11 @@
       st.pagina = clamp(st.pagina, 1, paginas);
       const desde = (st.pagina - 1) * porPagina;
       const trozo = todas.slice(desde, desde + porPagina);
+      const sinFilas = st.q ? 'Nada coincide con lo que escribiste.' : (opc.vacio || 'No hay nada para mostrar.');
       if (!trozo.length) {
-        cuerpo.replaceChildren(h('tr', null, h('td', { colspan: opc.cols.length, class: 'tabla-vacia' }, st.q ? 'Nada coincide con lo que escribiste.' : (opc.vacio || 'No hay nada para mostrar.'))));
+        cuerpo.replaceChildren(opc.tarjeta ? h('p', { class: 'tabla-vacia' }, sinFilas) : h('tr', null, h('td', { colspan: opc.cols.length, class: 'tabla-vacia' }, sinFilas)));
+      } else if (opc.tarjeta) {
+        cuerpo.replaceChildren(...trozo.map((fila) => opc.tarjeta(fila)));
       } else {
         cuerpo.replaceChildren(...trozo.map((fila) => h('tr', null, opc.cols.map((c) => h('td', { class: c.clase || null }, c.celda ? c.celda(fila) : c.texto(fila))))));
       }
@@ -339,7 +345,7 @@
         oninput: (ev) => { st.q = ev.target.value; st.pagina = 1; pintar(); }, // al filtrar, vuelve a la primera
       })) : null;
     pintar();
-    caja = h('div', { class: 'tabla-caja' }, filtro, h('div', { class: 'tabla-scroll' }, h('table', { class: 'tabla' }, h('thead', null, cabeza), cuerpo)), pie);
+    caja = h('div', { class: 'tabla-caja' }, filtro, opc.tarjeta ? cuerpo : h('div', { class: 'tabla-scroll' }, h('table', { class: 'tabla' }, h('thead', null, cabeza), cuerpo)), pie);
     return caja;
   }
 
@@ -532,21 +538,18 @@
       nodos.push(h('p', null, h('button', { type: 'button', class: 'mini ghost peligro-suave', 'data-foco': 'irme', onclick: irme }, 'Irme de esta oficina')));
     }
 
-    // Llaves
+    // Agentes (las llaves, con lo que se sabe de cada uno)
     const todas = E.llaves && E.llaves.todas;
-    nodos.push(h('h3', { class: 'seccion' }, 'Llaves', h('span', { class: 'espacio' }),
+    nodos.push(h('h3', { class: 'seccion' }, 'Agentes', h('span', { class: 'espacio' }),
+      E.llaves ? resumenAgentes(agentesDe(E.llaves.llaves)) : null,
       h('button', { type: 'button', class: 'mini con-icono', 'data-foco': 'dar-llave', onclick: () => darLlave(o.id) }, ic('i-dar-llave'), 'Dar una llave')));
     if (E.llaves) {
-      if (!todas) nodos.push(h('p', { class: 'vacio-d' }, 'Ves sólo las llaves que creaste vos. Las titulares ven todas.'));
+      if (!todas) nodos.push(h('p', { class: 'vacio-d' }, 'Ves sólo los agentes de las llaves que creaste vos. Las titulares ven todos.'));
       nodos.push(tabla({
-        id: 'llaves', filas: E.llaves.llaves, vacio: 'Esta oficina todavía no tiene llaves. Una llave le da a un agente (Claude Code, Codex…) acceso sólo a esta oficina.',
+        id: 'agentes', filas: agentesDe(E.llaves.llaves), vacio: 'Esta oficina todavía no tiene agentes. Una llave le da a un agente (Claude Code, Codex…) acceso sólo a esta oficina.',
+        tarjeta: (l) => tarjetaAgente(l, o),
         cols: [
-          { k: 'nombre', t: 'Llave', texto: (l) => l.nombre, celda: (l) => h('div', { class: 'quien-c' }, l.nombre, h('small', null, `la creó ${l.creador_nombre}`)) },
-          { k: 'permisos', t: 'Permisos', texto: (l) => permisos(l), celda: (l) => h('span', { title: l.alcance.length ? l.alcance.join(', ') : 'Todas las herramientas' }, permisos(l)) },
-          { k: 'vence', t: 'Vence', texto: (l) => l.vence || 'zzzz', celda: (l) => (l.vence ? fecha(l.vence) : 'Nunca') },
-          { k: 'uso', t: 'Último uso', texto: (l) => l.ultimo_uso || '', celda: (l) => (l.ultimo_uso ? fechaHora(l.ultimo_uso) : 'Nunca') },
-          { k: 'estado', t: 'Estado', texto: (l) => estadoLlave(l)[1], celda: (l) => { const [c, t] = estadoLlave(l); return h('span', { class: 'chip ' + c }, t); } },
-          { k: 'acc', t: 'Acciones', sin: true, clase: 'acciones', celda: (l) => (l.puede_revocar ? h('button', { type: 'button', class: 'mini ghost peligro-suave', onclick: () => revocar(l) }, 'Revocar') : null) },
+          { k: 'nombre', t: 'Agente', texto: (l) => `${l.nombre} ${l.programa_legible || ''} ${l.programa || ''} ${rolTexto(l.rol)} ${l.afuera ? 'de afuera' : ''} ${estadoAgente(l)[1]}` },
         ],
       }));
     }
@@ -589,6 +592,93 @@
       nodos.push(zona);
     }
     return nodos;
+  }
+
+  // Los agentes son las llaves que no están revocadas, de la que se usó hace menos a la que nunca se usó.
+  function agentesDe(llaves) {
+    return llaves.filter((l) => !l.revocada_el).sort((a, b) => (b.ultimo_uso || '').localeCompare(a.ultimo_uso || '') || a.nombre.localeCompare(b.nombre, 'es'));
+  }
+  const rolTexto = (r) => (r === 'secretaria' ? 'secretaria' : r === 'experto' ? 'experto' : 'sin rol');
+  // estadoAgente: [color de la luz, texto corto] según lo que dice la portería.
+  function estadoAgente(l) {
+    if (l.estado === 'activo') return ['v', l.escribiendo ? 'activo · escribiendo' : 'activo · leyendo'];
+    if (l.estado === 'reciente') return ['a', 'reciente'];
+    if (l.estado === 'dormido') return ['g', 'dormido'];
+    return ['g', 'nunca entró'];
+  }
+  // «3 activos · 1 reciente · 2 dormidos · 1 nunca entró», sin los que valen 0.
+  function resumenAgentes(ags) {
+    const n = { activo: 0, reciente: 0, dormido: 0, nunca: 0 };
+    for (const l of ags) n[l.estado in n ? l.estado : 'nunca']++;
+    const partes = [];
+    if (n.activo) partes.push(plural(n.activo, 'activo', 'activos'));
+    if (n.reciente) partes.push(plural(n.reciente, 'reciente', 'recientes'));
+    if (n.dormido) partes.push(plural(n.dormido, 'dormido', 'dormidos'));
+    if (n.nunca) partes.push(plural(n.nunca, 'nunca entró', 'nunca entraron'));
+    return partes.length ? h('span', { class: 'resumen-agentes', 'aria-live': 'polite' }, partes.join(' · ')) : null;
+  }
+  const programaDe = (l) => (l.programa ? l.programa_legible : 'programa desconocido');
+  const vencimientoDe = (l) => (l.vence ? `vence el ${fecha(l.vence)}` : 'no vence');
+  const alcanceCorto = (l) => (l.alcance.length ? plural(l.alcance.length, 'herramienta', 'herramientas') : 'todas');
+  // El enlace al visor de la oficina, en Encargos, filtrado por este agente.
+  const enlaceEncargos = (o, l) => `/o/${encodeURIComponent(o.id)}/#encargos?agente=token:${encodeURIComponent(l.nombre)}`;
+
+  function tarjetaAgente(l, o) {
+    const [luz, estadoTxt] = estadoAgente(l);
+    const vencida = estadoLlave(l)[1] === 'Vencida';
+    return h('article', { class: 'tarjeta-agente' + (l.estado === 'activo' ? ' activa' : '') },
+      h('div', { class: 'ta-cab' },
+        h('span', { class: 'ta-prog', 'aria-hidden': 'true' }, inicial(l.programa ? l.programa_legible : '?')),
+        h('div', { class: 'ta-nombres' },
+          h('button', { type: 'button', class: 'ta-abrir', 'aria-label': `Ver el agente ${l.nombre}`, onclick: () => abrirAgente(l, o) }, l.nombre),
+          h('span', { class: 'ta-programa' }, programaDe(l)))),
+      h('div', { class: 'ta-etiquetas' },
+        h('span', { class: 'chip' + (l.rol ? ' ok' : '') }, rolTexto(l.rol)),
+        l.afuera ? h('span', { class: 'chip aviso' }, 'de afuera') : null,
+        vencida ? h('span', { class: 'chip mal' }, 'vencida') : null),
+      h('div', { class: 'ta-estado' }, h('span', { class: 'luz ' + luz, 'aria-hidden': 'true' }),
+        h('span', null, estadoTxt, l.ultimo_uso ? ` · ${hace(l.ultimo_uso)}` : '')),
+      l.ultima_herramienta ? h('div', { class: 'ta-linea' }, 'última: ', h('b', null, l.ultima_herramienta)) : null,
+      h('div', { class: 'ta-linea' }, `${alcanceCorto(l)} · ${vencimientoDe(l)}`),
+      h('a', { class: 'ta-enlace', href: enlaceEncargos(o, l) }, 'Ver sus encargos'));
+  }
+
+  // El modal de un agente: todo lo de su llave y, para las titulares, rol, de la casa o de afuera, alcance y revocar.
+  async function abrirAgente(l, o) {
+    const titular = esTitular();
+    const fila = (t, v) => h('div', { class: 'ficha-fila' }, h('dt', null, t), h('dd', null, v));
+    const [, estadoTxt] = estadoAgente(l);
+    const ficha = h('dl', { class: 'ficha' },
+      fila('Programa', l.programa ? `${l.programa_legible} (${l.programa})` : 'programa desconocido'),
+      fila('Estado', `${estadoTxt}${l.ultimo_uso ? ` · último uso ${fechaHora(l.ultimo_uso)}` : ''}`),
+      fila('Última herramienta', l.ultima_herramienta || '—'),
+      fila('La creó', `${l.creador_nombre}, el ${fecha(l.creada)}`),
+      fila('Permisos', permisos(l)),
+      fila('Vence', l.vence ? fecha(l.vence) : 'Nunca'),
+      fila('Rol', rolTexto(l.rol)),
+      fila('Origen', l.afuera ? 'De afuera: lo que verifica no llega a verde' : 'De la casa'));
+    const acciones = [{ texto: titular ? 'Cancelar' : 'Cerrar', tipo: titular ? 'ghost' : 'primario' }];
+    const cuerpo = [ficha];
+    if (l.puede_revocar) acciones.unshift({ texto: 'Revocar la llave', tipo: 'ghost', clase: 'peligro-suave', fn: () => { revocar(l); } });
+    if (titular) {
+      if (!(await cargarHerramientas())) return;
+      const rol = h('select', null, [['', 'Sin rol'], ['secretaria', 'Secretaria'], ['experto', 'Experto']].map(([v, t]) => h('option', { value: v, selected: l.rol === v }, t)));
+      const deLaCasa = h('input', { type: 'checkbox', checked: !l.afuera });
+      const alc = controlAlcance(l.alcance);
+      cuerpo.push(h('hr', { class: 'ficha-corte' }),
+        campo('Rol', rol, 'La secretaria decide qué se pide y a quién; el experto hace lo que se le encarga. Sin rol, no hace ninguna de las dos cosas.'),
+        h('label', { class: 'tilde campo' }, deLaCasa, h('span', null, 'Es de la casa', h('small', null, 'Si no, es de afuera: el agente de otra persona o de otro servidor, y lo que verifica no llega a verde.'))),
+        alc.nodo);
+      acciones.push({
+        texto: 'Guardar', tipo: 'primario',
+        fn: async () => {
+          await api('PATCH', `oficinas/${o.id}/llaves/${l.id}`, { rol: rol.value, afuera: !deLaCasa.checked, alcance: alc.valor() });
+          await recargar();
+          avisar(`Guardaste los cambios de «${l.nombre}».`);
+        },
+      });
+    }
+    modal({ titulo: `Agente «${l.nombre}»`, ancho: true, cuerpo, acciones });
   }
 
   const permisos = (l) => `${l.solo_lectura ? 'Sólo lectura' : 'Lee y escribe'} · ${l.alcance.length ? plural(l.alcance.length, 'herramienta', 'herramientas') : 'todas las herramientas'}`;
@@ -634,7 +724,7 @@
 
   async function elegir(id, foco) {
     E.id = id; E.det = null; E.llaves = null; E.vinculos = null;
-    for (const t of ['miembros', 'llaves', 'vinculos']) delete E.tablas[t]; // el filtro de una oficina no sigue en la otra
+    for (const t of ['miembros', 'agentes', 'vinculos']) delete E.tablas[t]; // el filtro de una oficina no sigue en la otra
     ponerHash();
     await cargarDetalle();
     pintar(foco || `of-${id}`);
@@ -774,21 +864,23 @@
   function revocar(l) {
     confirmar({
       titulo: 'Revocar la llave',
-      texto: [`La llave «${l.nombre}» deja de entrar ahora mismo. No se puede deshacer.`, 'Queda en la lista como revocada y su nombre no se puede volver a usar en esta oficina.'],
+      texto: [`La llave «${l.nombre}» deja de entrar ahora mismo. No se puede deshacer.`, 'Deja de figurar entre los agentes y su nombre no se puede volver a usar en esta oficina.'],
       boton: 'Revocar la llave', peligro: true,
       fn: async () => { await api('POST', `llaves/${l.id}/revocar`, {}); await recargar(); avisar(`Revocaste la llave «${l.nombre}».`); },
     });
   }
 
-  async function darLlave(idOficina) {
-    if (!E.herramientas) {
-      try { E.herramientas = (await api('GET', 'herramientas')).herramientas; } catch (e) { avisar(e.message, 'mal'); return; }
-    }
-    const nombre = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'por ejemplo: claude-code', 'data-autofoco': '' });
-    const vence = h('input', { type: 'date', min: hoyDia() });
-    const lectura = h('input', { type: 'checkbox' });
-    const todas = h('input', { type: 'radio', name: 'alcance', checked: true });
-    const algunas = h('input', { type: 'radio', name: 'alcance' });
+  async function cargarHerramientas() {
+    if (E.herramientas) return true;
+    try { E.herramientas = (await api('GET', 'herramientas')).herramientas; return true; } catch (e) { avisar(e.message, 'mal'); return false; }
+  }
+
+  // controlAlcance arma «todas» o «sólo las que elija» con la lista de herramientas; «inicial» son las ya elegidas.
+  function controlAlcance(inicial) {
+    const nombreGrupo = 'alcance-' + (++contadorModales);
+    const sel = new Set(inicial || []);
+    const todas = h('input', { type: 'radio', name: nombreGrupo, checked: sel.size === 0 });
+    const algunas = h('input', { type: 'radio', name: nombreGrupo, checked: sel.size > 0 });
     const marcas = [];
     const lista = h('div', { class: 'alcance-lista', role: 'group', 'aria-label': 'Herramientas permitidas' });
     for (const [grupo, escribe] of [['Para leer', false], ['Para escribir', true]]) {
@@ -796,28 +888,51 @@
       if (!delGrupo.length) continue;
       lista.append(h('div', { class: 'alcance-grupo' }, grupo));
       for (const hr of delGrupo) {
-        const c = h('input', { type: 'checkbox', value: hr.nombre, disabled: true });
+        const c = h('input', { type: 'checkbox', value: hr.nombre, disabled: sel.size === 0, checked: sel.has(hr.nombre) });
         marcas.push(c);
         lista.append(h('label', { class: 'tilde' }, c, hr.nombre));
       }
     }
     const sincronizar = () => marcas.forEach((c) => { c.disabled = !algunas.checked; });
     todas.addEventListener('change', sincronizar); algunas.addEventListener('change', sincronizar);
-    const ofi = ((E.yo.oficinas || []).find((x) => x.id === idOficina) || {}).nombre || idOficina;
+    return {
+      nodo: h('fieldset', null, h('legend', null, 'Qué herramientas puede usar'),
+        h('label', { class: 'tilde' }, todas, 'Todas'), h('label', { class: 'tilde' }, algunas, 'Sólo las que elija'), lista),
+      valor() {
+        const alcance = algunas.checked ? marcas.filter((c) => c.checked).map((c) => c.value) : [];
+        if (algunas.checked && !alcance.length) throw new Error('Elegí al menos una herramienta, o dejá «Todas».');
+        return alcance;
+      },
+    };
+  }
+
+  async function darLlave(idOficina) {
+    if (!(await cargarHerramientas())) return;
+    const nombre = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'por ejemplo: claude-code', 'data-autofoco': '' });
+    const vence = h('input', { type: 'date', min: hoyDia() });
+    const lectura = h('input', { type: 'checkbox' });
+    const alc = controlAlcance([]);
+    const miOficina = (E.yo.oficinas || []).find((x) => x.id === idOficina) || {};
+    const ofi = miOficina.nombre || idOficina;
+    // El rol y «de la casa» los elige sólo una titular: la llave de un miembro nace sin rol y de afuera.
+    const titular = miOficina.papel === 'titular';
+    const rol = h('select', null, [['', 'Sin rol'], ['secretaria', 'Secretaria'], ['experto', 'Experto']].map(([v, t]) => h('option', { value: v }, t)));
+    const deLaCasa = h('input', { type: 'checkbox' });
     modal({
       titulo: 'Dar una llave', ancho: true,
       cuerpo: [h('p', null, `La llave le da a un agente acceso a «${ofi}» y a ninguna otra oficina. Vas a ver el secreto una sola vez.`),
         campo('Nombre de la llave', nombre, 'Dice quién la usa. En una oficina no se repite, ni siquiera si la llave se revoca.'),
+        titular ? campo('Rol', rol, 'Sin rol, por defecto. Podés cambiarlo después desde el agente.') : null,
+        titular ? h('label', { class: 'tilde campo' }, deLaCasa, h('span', null, 'Es de la casa', h('small', null, 'Sin marcar, es de afuera: el agente de otra persona o de otro servidor, y lo que verifica no llega a verde.'))) : null,
         campo('Vence el', vence, 'Si lo dejás vacío, no vence.'),
         h('label', { class: 'tilde campo' }, lectura, h('span', null, 'Sólo lectura', h('small', null, 'El agente puede consultar pero no escribir ni borrar.'))),
-        h('fieldset', null, h('legend', null, 'Qué herramientas puede usar'),
-          h('label', { class: 'tilde' }, todas, 'Todas'), h('label', { class: 'tilde' }, algunas, 'Sólo las que elija'), lista)],
+        alc.nodo],
       acciones: [{ texto: 'Cancelar', tipo: 'ghost' }, {
         texto: 'Crear la llave', tipo: 'primario',
         fn: async () => {
-          const alcance = algunas.checked ? marcas.filter((c) => c.checked).map((c) => c.value) : [];
-          if (algunas.checked && !alcance.length) throw new Error('Elegí al menos una herramienta, o dejá «Todas».');
-          const r = await api('POST', `oficinas/${idOficina}/llaves`, { nombre: nombre.value, vence: vence.value, solo_lectura: lectura.checked, alcance });
+          const cuerpo = { nombre: nombre.value, vence: vence.value, solo_lectura: lectura.checked, alcance: alc.valor() };
+          if (titular) { cuerpo.rol = rol.value; cuerpo.afuera = !deLaCasa.checked; }
+          const r = await api('POST', `oficinas/${idOficina}/llaves`, cuerpo);
           mostrarSecreto(r, ofi);
           recargar().catch(() => {});
         },
@@ -894,7 +1009,7 @@
     'oficina.papel': 'Cambió un papel', 'oficina.sacar-miembro': 'Sacó a alguien de la oficina', 'oficina.titular-por-salida': 'Pasó a ser titular porque se fue la anterior',
     'oficina.irse': 'Se fue de la oficina', 'oficina.pedir-cierre': 'Confirmó el cierre', 'oficina.cerrar': 'Cerró la oficina', 'oficina.reabrir': 'Reabrió la oficina',
     'oficina.borrar': 'Borró la oficina para siempre', 'oficina.vence-pedido-cierre': 'Venció un pedido de cierre', 'oficina.siempre-prendida': 'Cambió «siempre prendida»',
-    'llave.crear': 'Creó una llave', 'llave.migrar': 'Pasó una llave del COGO de antes', 'llave.revocar': 'Revocó una llave', 'llave.herramienta-rechazada': 'Una llave pidió una herramienta que no tiene',
+    'llave.crear': 'Creó una llave', 'llave.migrar': 'Pasó una llave del COGO de antes', 'llave.revocar': 'Revocó una llave', 'llave.rol': 'Cambió el rol de una llave', 'llave.afuera': 'Cambió si una llave es de la casa o de afuera', 'llave.alcance': 'Cambió las herramientas de una llave', 'llave.herramienta-rechazada': 'Una llave pidió una herramienta que no tiene',
     'vinculo.proponer': 'Propuso un vínculo', 'vinculo.aceptar': 'Aceptó un vínculo', 'vinculo.rechazar': 'Rechazó un vínculo', 'vinculo.cortar': 'Cortó un vínculo',
   };
   const queTexto = (c) => QUE[c] || (c.startsWith('hall.raiz.') ? 'La llave raíz hizo algo desde el hall' : c);

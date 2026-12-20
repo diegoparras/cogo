@@ -301,3 +301,33 @@ button.con-icono svg.ic { width: 16px; height: 16px; }
   .modal-card { padding: 18px 16px; }
   .paginador { justify-content: center; }
 }
+
+/* ---------- Agentes: tarjetas con el mismo paginador ---------- */
+.detalle h3.seccion .resumen-agentes { font-weight: 500; font-size: 12.5px; color: var(--muted-2); }
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; padding: 12px; }
+.tarjetas .tabla-vacia { grid-column: 1 / -1; margin: 0; }
+.tarjeta-agente { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 13.5px; min-width: 0; }
+.tarjeta-agente:hover { border-color: var(--hairline); }
+.tarjeta-agente.activa { border-left: 4px solid var(--luz-v); }
+.ta-cab { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ta-prog { width: 34px; height: 34px; border-radius: 9px; background: var(--azul-lavado); color: var(--accent-2); display: grid; place-items: center; font-weight: 800; font-size: 15px; flex: none; }
+:root[data-theme="dark"] .ta-prog { color: var(--accent); }
+.ta-nombres { display: flex; flex-direction: column; min-width: 0; }
+.ta-abrir { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; font-size: 15px; color: var(--text); text-align: left; border-radius: 4px; overflow-wrap: anywhere; cursor: pointer; }
+.ta-abrir:hover { color: var(--accent-2); background: none; border-color: transparent; }
+/* La tarjeta entera se toca: el botón del nombre se estira sobre ella, y el enlace queda por encima. */
+.ta-abrir::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.ta-programa { color: var(--muted-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.ta-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; }
+.ta-estado { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ta-linea { color: var(--muted-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.ta-linea b { color: var(--text); font-weight: 600; }
+.ta-enlace { position: relative; z-index: 1; align-self: flex-start; margin-top: auto; font-size: 13px; font-weight: 600; color: var(--accent-2); text-decoration: none; padding: 2px 0; }
+:root[data-theme="dark"] .ta-enlace { color: var(--accent); }
+.ta-enlace:hover { text-decoration: underline; }
+.ficha { margin: 0 0 12px; display: grid; gap: 6px; font-size: 13.5px; }
+.ficha-fila { display: grid; grid-template-columns: 11ch minmax(0, 1fr); gap: 10px; }
+.ficha-fila dt { color: var(--muted-2); font-weight: 600; }
+.ficha-fila dd { margin: 0; overflow-wrap: anywhere; }
+.ficha-corte { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+.modal-cuerpo select { width: 100%; }

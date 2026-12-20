@@ -74,10 +74,24 @@ func sembrar(ed *edificio.Edificio, enc *edificio.Encargado) {
 	falla(ed.Invitar(diego, casa.ID, ana))
 	falla(ed.ResponderInvitacion(ana, casa.ID, true))
 	falla(ed.Invitar(diego, casa.ID, bruno))
-	_, _, err = ed.CrearLlave(diego, casa.ID, "claude-code", edificio.OpcionesLlave{Vence: time.Now().AddDate(0, 3, 0).Format("2006-01-02"), SoloLectura: false, Alcance: nil})
-	falla(err)
-	_, _, err = ed.CrearLlave(diego, casa.ID, "sincronizador", edificio.OpcionesLlave{Vence: "", SoloLectura: true, Alcance: nil})
-	falla(err)
+	// Agentes de ejemplo para ver las tarjetas: dos activos (uno escribiendo, uno leyendo), uno de afuera, uno sin
+	// uso, uno con un nombre que parece HTML (tiene que verse como texto) y unos cuantos más para que haya segunda página.
+	nuevaLlave := func(nombre string, op edificio.OpcionesLlave) edificio.Llave {
+		_, l, err := ed.CrearLlave(diego, casa.ID, nombre, op)
+		falla(err)
+		return l
+	}
+	cc := nuevaLlave("claude-code", edificio.OpcionesLlave{Vence: time.Now().AddDate(0, 3, 0).Format("2006-01-02"), Rol: edificio.RolExperto})
+	sec := nuevaLlave("secretaria", edificio.OpcionesLlave{Rol: edificio.RolSecretaria})
+	cx := nuevaLlave("escritorio", edificio.OpcionesLlave{Rol: edificio.RolExperto, Afuera: true, SoloLectura: true})
+	nuevaLlave("sincronizador", edificio.OpcionesLlave{Afuera: true, SoloLectura: true})
+	nuevaLlave("<b>x</b>", edificio.OpcionesLlave{Afuera: true})
+	for i := 1; i <= 8; i++ {
+		nuevaLlave(fmt.Sprintf("agente-%02d", i), edificio.OpcionesLlave{Afuera: true})
+	}
+	ed.AnotarUso(cc.ID, "claude-code/2.1.0", "capture")
+	ed.AnotarUso(sec.ID, "SecretarIA/1.4", "recall")
+	ed.AnotarUso(cx.ID, "codex-cli", "recall")
 	taller, err := ed.AbrirCompartida(ana, "Taller")
 	falla(err)
 	falla(ed.Invitar(ana, taller.ID, diego))
