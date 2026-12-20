@@ -57,6 +57,9 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test ./... -count=1
+      # El edificio de verdad: la portería y dos oficinas como procesos de `cogo` compilado.
+      - name: integración del edificio
+        run: go test -tags integracion ./cmd/cogo/ -count=1
 
       # Vulnerabilidades ALCANZABLES desde el código, en deps y en la stdlib.
       # Es lo que convierte "hay un parche de Go" en "el build no pasa hasta que
