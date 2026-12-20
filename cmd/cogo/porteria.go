@@ -330,6 +330,9 @@ func (p *porteria) pasar(w http.ResponseWriter, r *http.Request, o edificio.Ofic
 			h.Set(auth.HdrSoloLectura, boolTexto(q.soloLectura))
 			h.Set(auth.HdrTitular, boolTexto(q.titular))
 			h.Set(auth.HdrBase, base)
+			// La IP del cliente, la misma que usa la portería para sus límites. Rewrite ya sacó el X-Forwarded-For
+			// que mandó el cliente; la oficina confía en éste porque la portería es su proxy declarado.
+			h.Set("X-Forwarded-For", clientIP(r))
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie") // una oficina no puede pisar la cookie del edificio

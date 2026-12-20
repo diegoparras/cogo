@@ -38,8 +38,12 @@ func (a arrancadorReal) Arrancar(o edificio.Oficina, secreto string) (edificio.P
 		args = append(args, "--confinar")
 	}
 	cmd := exec.Command(a.exe, args...)
+	// Si un nieto heredó la salida y sigue vivo, Wait no se queda esperándola para siempre.
+	cmd.WaitDelay = 5 * time.Second
 	// El secreto va por el entorno, nunca por la línea de comandos (se vería en la lista de procesos).
-	cmd.Env = append(edificio.Ambiente(o, os.Environ()), "COGO_PORTERIA_SECRETO="+secreto)
+	// COGO_TRUSTED_PROXIES: la oficina le cree el X-Forwarded-For sólo a la portería (loopback) para anotar la
+	// IP real del cliente; Ambiente ya sacó la del contenedor, que no es para ella.
+	cmd.Env = append(edificio.Ambiente(o, os.Environ()), "COGO_PORTERIA_SECRETO="+secreto, "COGO_TRUSTED_PROXIES=127.0.0.1/32")
 	salida := &conPrefijo{prefijo: "[" + o.ID + "] "}
 	cmd.Stdout, cmd.Stderr = salida, salida
 	cmd.SysProcAttr = atributosDeHijo()
@@ -49,6 +53,7 @@ func (a arrancadorReal) Arrancar(o edificio.Oficina, secreto string) (edificio.P
 	p := &procesoReal{cmd: cmd, direccion: direccion, hecho: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
+		salida.Volcar() // lo último que dijo, aunque no terminara en salto de línea
 		close(p.hecho)
 	}()
 	return p, nil
@@ -126,6 +131,16 @@ func (p *procesoReal) Apagar(gracia time.Duration) error {
 		return err
 	}
 	return nil
+}
+
+// Volcar manda al log el renglón que quedó a medias (sin salto de línea), si lo hay.
+func (c *conPrefijo) Volcar() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.resto) > 0 {
+		log.Print(c.prefijo + string(bytes.TrimRight(c.resto, "\r")))
+		c.resto = nil
+	}
 }
 
 // conPrefijo manda al log cada línea que escribe el proceso, con el id de su oficina adelante. Esa salida no

@@ -910,3 +910,47 @@ func TestAuditoriaDevuelveLoUltimoPrimero(t *testing.T) {
 		t.Fatalf("sin tope trae todo: %d", len(todos))
 	}
 }
+
+// Leer la auditoría no puede quedar esperando el candado general: el hall la pide seguido y el archivo puede
+// ser grande. Anotar es sólo agregar con O_APPEND, así que leer y anotar a la vez es seguro.
+func TestAuditoriaSeLeeSinElCandadoGeneral(t *testing.T) {
+	e, _, _ := nuevo(t)
+	e.Registrar("token:x", "prueba", "ana", "uno")
+	e.mu.Lock() // alguien más está cambiando el edificio
+	listo := make(chan error, 1)
+	go func() { _, err := e.Auditoria(10); listo <- err }()
+	select {
+	case err := <-listo:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("Auditoria se quedó esperando el candado general")
+	}
+	e.mu.Unlock()
+}
+
+func TestAuditoriaSeLeeMientrasSeAnota(t *testing.T) {
+	e, _, _ := nuevo(t)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			e.Registrar("token:x", "prueba", "ana", "x")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			if _, err := e.Auditoria(20); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	if rs, _ := e.Auditoria(0); len(rs) != 200 {
+		t.Errorf("se esperaban 200 renglones y hay %d", len(rs))
+	}
+}

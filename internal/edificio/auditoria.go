@@ -69,9 +69,10 @@ type Renglon struct {
 
 // Auditoria devuelve los últimos `max` renglones de auditoria.jsonl, el más nuevo primero. Un renglón que no se
 // puede leer (un corte a la mitad) se salta. Sin archivo todavía, no hay nada.
+//
+// No toma el candado general: anotar es sólo agregar con O_APPEND, así que leer a la vez es seguro (a lo sumo
+// se ve un último renglón a medio escribir, y ese se salta). Un archivo grande no frena al resto del edificio.
 func (e *Edificio) Auditoria(max int) ([]Renglon, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	f, err := os.Open(filepath.Join(e.dir, "auditoria.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return []Renglon{}, nil

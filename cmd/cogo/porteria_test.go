@@ -35,6 +35,7 @@ type recibido struct {
 	Cuerpo       string `json:"cuerpo"`
 	SecretoOK    bool   `json:"secreto_ok"`
 	TrailerQuien string `json:"trailer_quien"`
+	XFF          string `json:"xff"`
 }
 
 // procFalso es una oficina de mentira: un servidor de prueba que cuenta lo que recibió.
@@ -81,7 +82,7 @@ func (a *arrancadorFalso) Arrancar(o edificio.Oficina, secreto string) (edificio
 		}
 		w.Header().Add("Set-Cookie", "cogo_session=pisada; Path=/")
 		_ = json.NewEncoder(w).Encode(recibido{
-			TrailerQuien: r.Trailer.Get("X-Cogo-Quien"),
+			TrailerQuien: r.Trailer.Get("X-Cogo-Quien"), XFF: r.Header.Get("X-Forwarded-For"),
 			Oficina:      o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
 			SoloLectura: r.Header.Get("X-Cogo-Solo-Lectura"), Base: r.Header.Get("X-Cogo-Base"),
 			Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization"), Cookie: r.Header.Get("Cookie"),
@@ -532,6 +533,29 @@ func TestTrailerYSetCookieNoPasan(t *testing.T) {
 	}
 	if c := rec.Header().Get("Set-Cookie"); c != "" {
 		t.Errorf("la oficina no puede poner cookies: %q", c)
+	}
+}
+
+// La oficina anota la IP del cliente en su auditoría y limita por ella: la portería se la pasa en
+// X-Forwarded-For (la misma IP que usa para sus propios límites) y no se deja pisar por lo que mande el cliente.
+func TestLaOficinaRecibeLaIPDelCliente(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	ana := e.agregar(t, "ana@x.com")
+	r := vio(t, e.pedido("GET", "/o/"+ana+"/api/x", "", "X-Prueba-Persona", "ana@x.com"))
+	if r.XFF != "192.0.2.1" { // la IP que pone httptest en RemoteAddr
+		t.Errorf("la oficina tenía que recibir la IP del cliente en X-Forwarded-For: %q", r.XFF)
+	}
+	r = vio(t, e.pedido("GET", "/o/"+ana+"/api/x", "", "X-Prueba-Persona", "ana@x.com", "X-Forwarded-For", "6.6.6.6, 7.7.7.7"))
+	if r.XFF != "192.0.2.1" {
+		t.Errorf("un X-Forwarded-For del cliente no puede llegar a la oficina: %q", r.XFF)
+	}
+	// Si el pedido llega por un proxy declarado, la IP es la del cliente que éste dice (la misma regla de siempre).
+	antes := proxiesConfiables
+	proxiesConfiables = leerCIDRs("192.0.2.0/24")
+	defer func() { proxiesConfiables = antes }()
+	r = vio(t, e.pedido("GET", "/o/"+ana+"/api/x", "", "X-Prueba-Persona", "ana@x.com", "X-Forwarded-For", "203.0.113.9"))
+	if r.XFF != "203.0.113.9" {
+		t.Errorf("detrás de un proxy declarado va la IP del cliente: %q", r.XFF)
 	}
 }
 

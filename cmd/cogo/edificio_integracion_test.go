@@ -383,6 +383,28 @@ func TestDosOficinasNoSeMezclan(t *testing.T) {
 	}
 }
 
+// La auditoría de una oficina anota la IP real del cliente, no la 127.0.0.1 de la portería: el proceso de cada
+// oficina confía en la portería (COGO_TRUSTED_PROXIES=127.0.0.1/32) y no en lo que mande el cliente.
+func TestLaAuditoriaDeLaOficinaAnotaLaIPDelCliente(t *testing.T) {
+	// La portería de esta prueba también está en loopback: se declara a sí misma proxy confiable, para que el
+	// X-Forwarded-For de abajo haga de cliente real.
+	antes := proxiesConfiables
+	proxiesConfiables = leerCIDRs("127.0.0.1/32")
+	t.Cleanup(func() { proxiesConfiables = antes })
+	const a = "ana@x.com"
+	e := nuevoEdificioReal(t, edificio.OpcionesEncargado{}, a)
+	msg := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"capture","arguments":{"type":"decision","id":"nota-ip","body":"Claim: la IP.\n"}}}`
+	r := e.pedir(t, "POST", "/mcp", msg, "Authorization", "Bearer "+e.llav[a], "Content-Type", "application/json",
+		"Accept", "application/json, text/event-stream", "Mcp-Protocol-Version", "2025-11-25", "X-Forwarded-For", "203.0.113.9")
+	if r.Codigo != http.StatusOK {
+		t.Fatalf("capture: %d: %s", r.Codigo, r.Cuerpo)
+	}
+	audit := archivoTexto(t, filepath.Join(e.dir, "oficinas", e.ofi[a], ".cogo", "audit.jsonl"))
+	if !strings.Contains(audit, `"ip":"203.0.113.9"`) {
+		t.Errorf("la auditoría de la oficina no anotó la IP del cliente: %s", audit)
+	}
+}
+
 func TestProcesoSinSecreto401(t *testing.T) {
 	const a = "ana@x.com"
 	e := nuevoEdificioReal(t, edificio.OpcionesEncargado{}, a)
