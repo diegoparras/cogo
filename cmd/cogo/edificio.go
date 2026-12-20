@@ -37,7 +37,7 @@ func cmdEdificio(args []string) error {
 		return err
 	}
 	ed.HerramientasValidas(herramientasMCP())
-	if err := migrarAlEdificio(ed, *dir); err != nil {
+	if err := migrarAlEdificio(ed, admins); err != nil {
 		return err
 	}
 
@@ -115,9 +115,31 @@ func herramientasMCP() []string {
 	return out
 }
 
-// migrarAlEdificio es el lugar donde se llama al paso desde el COGO de hoy (diseño 7.11): arma la oficina
-// personal de Diego sobre su /vault si el edificio todavía no tiene nada. La Task 9 lo llena; hoy no hace nada.
-func migrarAlEdificio(ed *edificio.Edificio, dir string) error { return nil }
+// migrarAlEdificio es el paso desde el COGO de hoy (diseño 7.11): si el edificio todavía no tiene nada, el
+// /vault de hoy pasa a ser la oficina personal del dueño (COGO_DUENO_DEL_VAULT, o el primer admin) y sus
+// tokens pasan a ser llaves de esa oficina. La carpeta es COGO_VAULT, o /vault; si no existe, no migra nada.
+// Un tokens.json roto o un dueño que no es admin son un error: el edificio no arranca sin las llaves.
+func migrarAlEdificio(ed *edificio.Edificio, admins []string) error {
+	vault := strings.TrimSpace(os.Getenv("COGO_VAULT"))
+	if vault == "" {
+		vault = "/vault"
+	}
+	if info, err := os.Stat(vault); err != nil || !info.IsDir() {
+		return nil
+	}
+	dueno := edificio.Normalizar(os.Getenv("COGO_DUENO_DEL_VAULT"))
+	if dueno == "" {
+		dueno = admins[0]
+	}
+	hecho, err := ed.Migrar(vault, dueno)
+	if err != nil {
+		return fmt.Errorf("pasar el COGO de hoy al edificio: %w", err)
+	}
+	if hecho {
+		log.Printf("edificio: el vault %s pasó a ser la oficina de %s", vault, dueno)
+	}
+	return nil
+}
 
 // relojDelEdificio cada minuto apaga las oficinas quietas y vence lo que ya venció (cerradas viejas, pedidos).
 func relojDelEdificio(ctx context.Context, ed *edificio.Edificio, enc *edificio.Encargado) {

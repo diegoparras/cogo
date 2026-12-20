@@ -213,56 +213,63 @@ func (e *Edificio) reabrir(o *Oficina) error {
 func (e *Edificio) AgregarPersona(admin, correo, nombre string) (Persona, error) {
 	var out Persona
 	err := e.cambiar(func() ([]entrada, error) {
-		admin, correo = Normalizar(admin), Normalizar(correo)
-		if !e.admins[admin] {
-			return nil, ErrSinPermiso
-		}
-		if !correoValido(correo) {
-			return nil, ErrCorreoInvalido
-		}
-		if e.persona(correo) >= 0 {
-			return nil, ErrYaEsPersona
-		}
-		nombre = strings.TrimSpace(nombre)
-		if nombre == "" {
-			nombre = correo[:strings.IndexByte(correo, '@')]
-		}
-		var of *Oficina
-		reabierta := false
-		for _, o := range e.oficinas {
-			if o.Tipo == TipoPersonal && o.CerradaEl != "" && esTitular(o, correo) &&
-				e.hace(o.CerradaEl) <= diasReabrir*24*time.Hour {
-				of = o
-				reabierta = true
-				if err := e.reabrir(o); err != nil {
-					return nil, err
-				}
-				break
-			}
-		}
-		if of == nil {
-			id := e.idNuevo(correo[:strings.IndexByte(correo, '@')])
-			carpeta := e.carpetaDeOficinas(id)
-			if err := e.crearCarpeta(carpeta); err != nil {
-				return nil, err
-			}
-			ahora := e.ts()
-			of = &Oficina{ID: id, Nombre: nombre, Tipo: TipoPersonal, Carpeta: carpeta, Creada: ahora,
-				Miembros: []Miembro{{Correo: correo, Papel: PapelTitular, Desde: ahora}}}
-			e.oficinas = append(e.oficinas, of)
-		}
-		out = Persona{Correo: correo, Nombre: nombre, Alta: e.ts(), Oficina: of.ID}
-		e.personas = append(e.personas, out)
-		ents := []entrada{ent(admin, "persona.agregar", of.ID, correo)}
-		if reabierta {
-			ents = append(ents, ent(admin, "oficina.reabrir", of.ID, correo))
-		}
-		return ents, nil
+		p, ents, err := e.agregarPersona(admin, correo, nombre)
+		out = p
+		return ents, err
 	})
 	if err != nil {
 		return Persona{}, err
 	}
 	return out, nil
+}
+
+// agregarPersona es el cuerpo de AgregarPersona, para usarlo dentro de otro cambiar (la migración).
+func (e *Edificio) agregarPersona(admin, correo, nombre string) (Persona, []entrada, error) {
+	admin, correo = Normalizar(admin), Normalizar(correo)
+	if !e.admins[admin] {
+		return Persona{}, nil, ErrSinPermiso
+	}
+	if !correoValido(correo) {
+		return Persona{}, nil, ErrCorreoInvalido
+	}
+	if e.persona(correo) >= 0 {
+		return Persona{}, nil, ErrYaEsPersona
+	}
+	nombre = strings.TrimSpace(nombre)
+	if nombre == "" {
+		nombre = correo[:strings.IndexByte(correo, '@')]
+	}
+	var of *Oficina
+	reabierta := false
+	for _, o := range e.oficinas {
+		if o.Tipo == TipoPersonal && o.CerradaEl != "" && esTitular(o, correo) &&
+			e.hace(o.CerradaEl) <= diasReabrir*24*time.Hour {
+			of = o
+			reabierta = true
+			if err := e.reabrir(o); err != nil {
+				return Persona{}, nil, err
+			}
+			break
+		}
+	}
+	if of == nil {
+		id := e.idNuevo(correo[:strings.IndexByte(correo, '@')])
+		carpeta := e.carpetaDeOficinas(id)
+		if err := e.crearCarpeta(carpeta); err != nil {
+			return Persona{}, nil, err
+		}
+		ahora := e.ts()
+		of = &Oficina{ID: id, Nombre: nombre, Tipo: TipoPersonal, Carpeta: carpeta, Creada: ahora,
+			Miembros: []Miembro{{Correo: correo, Papel: PapelTitular, Desde: ahora}}}
+		e.oficinas = append(e.oficinas, of)
+	}
+	p := Persona{Correo: correo, Nombre: nombre, Alta: e.ts(), Oficina: of.ID}
+	e.personas = append(e.personas, p)
+	ents := []entrada{ent(admin, "persona.agregar", of.ID, correo)}
+	if reabierta {
+		ents = append(ents, ent(admin, "oficina.reabrir", of.ID, correo))
+	}
+	return p, ents, nil
 }
 
 // SacarPersona saca a la persona del edificio: la quita de las compartidas (si era la única titular
