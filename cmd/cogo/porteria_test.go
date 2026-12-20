@@ -83,7 +83,7 @@ func (a *arrancadorFalso) Arrancar(o edificio.Oficina, secreto string) (edificio
 		w.Header().Add("Set-Cookie", "cogo_session=pisada; Path=/")
 		_ = json.NewEncoder(w).Encode(recibido{
 			TrailerQuien: r.Trailer.Get("X-Cogo-Quien"), XFF: r.Header.Get("X-Forwarded-For"),
-			Oficina:      o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
+			Oficina: o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
 			SoloLectura: r.Header.Get("X-Cogo-Solo-Lectura"), Base: r.Header.Get("X-Cogo-Base"),
 			Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization"), Cookie: r.Header.Get("Cookie"),
 			Cuerpo: b.String(), SecretoOK: r.Header.Get("X-Cogo-Secreto") == secreto,
@@ -566,5 +566,84 @@ func TestErrorDeArranqueNoSeFiltra(t *testing.T) {
 	rec := e.pedido("GET", "/o/"+ana+"/api/x", "", "X-Prueba-Persona", "ana@x.com")
 	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "fork/exec") || strings.Contains(rec.Body.String(), "/usr") {
 		t.Errorf("tiene que ser un 503 genérico: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// actividadDe baja lo anotado a disco y devuelve la llave como quedó.
+func (e *edificioDePrueba) actividadDe(t *testing.T, oficina, id string) edificio.Llave {
+	t.Helper()
+	if err := e.ed.BajarActividad(); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range e.ed.LlavesDe(oficina) {
+		if l.ID == id {
+			return l
+		}
+	}
+	t.Fatal("la llave no está")
+	return edificio.Llave{}
+}
+
+func llaveDePrueba(t *testing.T, e *edificioDePrueba) (string, edificio.Llave, string) {
+	t.Helper()
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	secreto, l, err := e.ed.CrearLlave("ana@x.com", casa, "agente", edificio.OpcionesLlave{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secreto, l, casa
+}
+
+func TestPorteriaAnotaProgramaYHerramienta(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	secreto, l, casa := llaveDePrueba(t, e)
+	ini := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude-code","version":"2.1"}}}`
+	vio(t, e.pedido("POST", "/mcp", ini, "Authorization", "Bearer "+secreto))
+	vio(t, e.pedido("POST", "/mcp", llamada("recall"), "Authorization", "Bearer "+secreto))
+	got := e.actividadDe(t, casa, l.ID)
+	if got.Programa != "claude-code/2.1" || got.UltimaHerramienta != "recall" || got.UltimoUso == "" {
+		t.Fatalf("actividad: %+v", got)
+	}
+}
+
+func TestPorteriaIgnoraClientesDeCogo(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	secreto, l, casa := llaveDePrueba(t, e)
+	vio(t, e.pedido("POST", "/mcp", llamada("capture"), "Authorization", "Bearer "+secreto, "User-Agent", "cogo-cli/0.3.0"))
+	got := e.actividadDe(t, casa, l.ID)
+	if got.Programa != "" || got.UltimaHerramienta != "" {
+		t.Fatalf("un cliente de COGO no deja programa ni herramienta: %+v", got)
+	}
+	if got.UltimoUso == "" {
+		t.Fatal("la hora sí")
+	}
+}
+
+func TestPorteriaProgramaPorUserAgent(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	secreto, l, casa := llaveDePrueba(t, e)
+	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(llamada("recall")))
+	req.Header.Set("Authorization", "Bearer "+secreto)
+	req.Header["User-Agent"] = []string{"Mi-Agente\t/1.0 " + strings.Repeat("x", 300)}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	vio(t, rec)
+	got := e.actividadDe(t, casa, l.ID)
+	if !strings.HasPrefix(got.Programa, "Mi-Agente") || len([]rune(got.Programa)) != 120 || strings.ContainsRune(got.Programa, 9) {
+		t.Fatalf("programa: %q (%d)", got.Programa, len([]rune(got.Programa)))
+	}
+}
+
+func TestPorteriaHerramientaDesconocidaNoSeGuarda(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	secreto, l, casa := llaveDePrueba(t, e)
+	vio(t, e.pedido("POST", "/mcp", llamada("inventada"), "Authorization", "Bearer "+secreto))
+	got := e.actividadDe(t, casa, l.ID)
+	if got.UltimaHerramienta != "" {
+		t.Fatalf("no se guarda lo desconocido: %+v", got)
+	}
+	if got.UltimoUso == "" {
+		t.Fatal("la hora sí")
 	}
 }

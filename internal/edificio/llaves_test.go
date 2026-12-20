@@ -274,31 +274,17 @@ func TestCerrarRevocaTodas(t *testing.T) {
 	}
 }
 
-func TestUltimoUsoUnaVezPorDia(t *testing.T) {
-	e, r, dir := nuevo(t)
+func TestVerificarLlaveNoEscribeUltimoUso(t *testing.T) {
+	e, _, dir := nuevo(t)
 	persona(t, e, "ana@x.com")
 	s, _ := crear(t, e, "ana@x.com", "ana", "agente")
+	e.VerificarLlave(s)
 	if l := e.LlavesDe("ana")[0]; l.UltimoUso != "" {
-		t.Fatalf("sin uso todavía: %+v", l)
-	}
-	e.VerificarLlave(s)
-	primero := e.LlavesDe("ana")[0].UltimoUso
-	if primero == "" {
-		t.Fatal("tendría que anotar el uso")
-	}
-	r.pasan(3600e9)
-	e.VerificarLlave(s)
-	if e.LlavesDe("ana")[0].UltimoUso != primero {
-		t.Fatal("el mismo día no se vuelve a escribir")
-	}
-	r.pasan(dias(1))
-	e.VerificarLlave(s)
-	if e.LlavesDe("ana")[0].UltimoUso == primero {
-		t.Fatal("otro día sí")
+		t.Fatalf("verificar no tendría que anotar el uso: %+v", l)
 	}
 	e2, _ := Abrir(Opciones{Dir: dir, Admins: []string{"diego@x.com"}})
-	if e2.LlavesDe("ana")[0].UltimoUso == "" {
-		t.Fatal("el uso se guarda en disco")
+	if e2.LlavesDe("ana")[0].UltimoUso != "" {
+		t.Fatal("tampoco en disco")
 	}
 }
 

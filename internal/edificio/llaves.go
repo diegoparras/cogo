@@ -313,14 +313,6 @@ func (e *Edificio) VerificarLlave(secreto string) (Llave, bool) {
 	if o := e.buscar(hallada.Oficina); o == nil || o.CerradaEl != "" {
 		return Llave{}, false
 	}
-	if hoy := e.hoy(); !strings.HasPrefix(hallada.UltimoUso, hoy) {
-		previo := hallada.UltimoUso
-		hallada.UltimoUso = e.ts()
-		if e.guardar() != nil {
-			hallada.UltimoUso = previo
-			_ = e.guardar()
-		}
-	}
 	return hallada.sinHash(), true
 }
 

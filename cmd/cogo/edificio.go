@@ -51,6 +51,7 @@ func cmdEdificio(args []string) error {
 		return err
 	}
 	ed.HerramientasValidas(herramientasMCP())
+	ed.HerramientasDeLectura(herramientasDeLecturaMCP())
 	if err := migrarAlEdificio(ed, admins); err != nil {
 		return err
 	}
@@ -91,6 +92,7 @@ func cmdEdificio(args []string) error {
 	defer parar()
 
 	go relojDelEdificio(ctx, ed, enc)
+	go bajarActividadCada(ctx, ed, 5*time.Minute)
 	go prenderSiempreEncendidas(ctx, ed, enc)
 
 	errSrv := make(chan error, 1)
@@ -100,11 +102,13 @@ func cmdEdificio(args []string) error {
 	select {
 	case err := <-errSrv:
 		enc.ApagarTodas()
+		bajarActividad(ed)
 		return err
 	case <-ctx.Done():
 	}
 	// Primero se apagan las oficinas (con su aviso y su espera); después se cierra la puerta.
 	enc.ApagarTodas()
+	bajarActividad(ed)
 	cierre, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelar()
 	return srv.Shutdown(cierre)
@@ -132,6 +136,38 @@ func herramientasMCP() []string {
 		out = append(out, n)
 	}
 	return out
+}
+
+// herramientasDeLecturaMCP son las herramientas que no escriben: con ellas el hall distingue a quien está
+// escribiendo de quien sólo consulta.
+func herramientasDeLecturaMCP() []string {
+	var out []string
+	for n := range toolsDeLectura {
+		out = append(out, n)
+	}
+	return out
+}
+
+// bajarActividad pasa a disco la actividad de las llaves. Un error se loguea sin contenido: lo anotado queda en
+// memoria para el próximo intento.
+func bajarActividad(ed *edificio.Edificio) {
+	if err := ed.BajarActividad(); err != nil {
+		log.Printf("edificio: no se pudo guardar la actividad de las llaves: %v", err)
+	}
+}
+
+// bajarActividadCada guarda la actividad de las llaves cada tanto, hasta que se apaga el edificio.
+func bajarActividadCada(ctx context.Context, ed *edificio.Edificio, cada time.Duration) {
+	tic := time.NewTicker(cada)
+	defer tic.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tic.C:
+			bajarActividad(ed)
+		}
+	}
 }
 
 // vaultNinguno es el permiso explícito para una instalación nueva, sin vault de hoy: COGO_VAULT=ninguno.

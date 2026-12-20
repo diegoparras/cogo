@@ -132,8 +132,10 @@ type Edificio struct {
 	oficinas     []*Oficina
 	llaves       []Llave
 	vinculos     []Vinculo
-	herramientas map[string]bool // nombres que un alcance puede nombrar (HerramientasValidas)
-	deshacer     []func()        // efectos en disco de la operación en curso, para volver atrás si falla
+	herramientas map[string]bool      // nombres que un alcance puede nombrar (HerramientasValidas)
+	lectura      map[string]bool      // herramientas que no escriben (HerramientasDeLectura)
+	uso          map[string]*usoLlave // la actividad de cada llave, en memoria (AnotarUso)
+	deshacer     []func()             // efectos en disco de la operación en curso, para volver atrás si falla
 }
 
 // escribir es la escritura atómica a disco; es una variable para que las pruebas puedan hacerla fallar.

@@ -121,6 +121,29 @@ func mcpMensaje(body []byte) (metodo, tool string, err error) {
 	return metodo, tool, nil
 }
 
+// mcpCliente devuelve «nombre/versión» del clientInfo de un initialize que mcpMensaje ya validó, o "" si el
+// mensaje no es un initialize o no trae nombre. Es sólo para mostrar quién llama: no decide nada.
+func mcpCliente(body []byte) string {
+	if metodo, _, err := mcpMensaje(body); err != nil || metodo != "initialize" {
+		return ""
+	}
+	var m struct {
+		Params struct {
+			ClientInfo struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(body, &m) != nil || m.Params.ClientInfo.Name == "" {
+		return ""
+	}
+	if m.Params.ClientInfo.Version == "" {
+		return m.Params.ClientInfo.Name
+	}
+	return m.Params.ClientInfo.Name + "/" + m.Params.ClientInfo.Version
+}
+
 // camposSinRepetir lee un objeto JSON y devuelve el valor crudo de cada clave
 // (exacta). Falla si dos claves se repiten sin distinguir mayúsculas. Con
 // final=true falla también si hay algo después del objeto.

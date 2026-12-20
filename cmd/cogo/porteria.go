@@ -258,13 +258,15 @@ func (p *porteria) deUnaLlave(w http.ResponseWriter, r *http.Request, l edificio
 		return
 	}
 	var cuerpo []byte
+	var metodo, tool, cliente string
 	if r.Method == http.MethodPost {
 		var ok bool
 		if cuerpo, ok = leerCuerpoMCP(w, r); !ok {
 			return
 		}
 		// Se lee como lo lee la oficina; lo que no se entiende igual no pasa (falla cerrado).
-		metodo, tool, err := mcpMensaje(cuerpo)
+		var err error
+		metodo, tool, err = mcpMensaje(cuerpo)
 		if err != nil {
 			http.Error(w, "pedido MCP no válido", http.StatusBadRequest)
 			return
@@ -277,7 +279,9 @@ func (p *porteria) deUnaLlave(w http.ResponseWriter, r *http.Request, l edificio
 			http.Error(w, "esta llave no puede usar esa herramienta", http.StatusForbidden)
 			return
 		}
+		cliente = mcpCliente(cuerpo)
 	}
+	p.anotarUso(r, l, metodo, tool, cliente)
 	o, ok := p.Edificio.Oficina(l.Oficina)
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -285,6 +289,26 @@ func (p *porteria) deUnaLlave(w http.ResponseWriter, r *http.Request, l edificio
 	}
 	// titular nunca: una llave no administra, ni siquiera en su oficina.
 	p.pasar(w, r, o, "/o/"+o.ID, resto, quien{nombre: "token:" + l.Nombre, soloLectura: l.SoloLectura}, cuerpo)
+}
+
+// anotarUso deja en memoria la hora del pedido de la llave y, si hace falta, el programa y la herramienta. Un
+// pedido de un cliente propio de COGO (el hook, el puente de Claude Desktop) sólo marca la hora. El programa sale
+// del clientInfo del initialize; si no vino, del User-Agent, y éste sólo cuando todavía no se conoce uno.
+func (p *porteria) anotarUso(r *http.Request, l edificio.Llave, metodo, tool, cliente string) {
+	ua := r.Header.Get("User-Agent")
+	if edificio.EsClienteDeCogo(cliente) || edificio.EsClienteDeCogo(ua) {
+		p.Edificio.AnotarUso(l.ID, "", "")
+		return
+	}
+	programa := cliente
+	if programa == "" && p.Edificio.ActividadDe(l).Programa == "" {
+		programa = ua
+	}
+	herramienta := ""
+	if metodo == "tools/call" && p.conocidas[tool] {
+		herramienta = tool
+	}
+	p.Edificio.AnotarUso(l.ID, programa, herramienta)
 }
 
 // pasar prende la oficina si hace falta y le pasa el pedido con la identidad que la portería decidió. El
