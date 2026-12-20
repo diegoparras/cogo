@@ -17,6 +17,8 @@ func pedirIndex(t *testing.T, base string) string {
 	req := httptest.NewRequest("GET", "/", nil)
 	if base != "" {
 		req.Header.Set(auth.HdrBase, base)
+		// Con el encabezado de la portería, el pedido llegó por la portería (el Gate lo estampa).
+		req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true))
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -38,6 +40,20 @@ func TestIndexSinBase(t *testing.T) {
 	}
 }
 
+// Un `cogo serve` suelto no está detrás de ninguna portería: ahí X-Cogo-Base lo escribe cualquiera, y no se le cree.
+func TestIndexIgnoraLaBaseSinPorteria(t *testing.T) {
+	s := testServer(t)
+	mux := http.NewServeMux()
+	s.Mount(mux)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set(auth.HdrBase, "/o/casa")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if h := rec.Body.String(); !strings.Contains(h, `<base href="/">`) || strings.Contains(h, `href="/o/`) {
+		t.Error("sin portería el encabezado X-Cogo-Base no vale")
+	}
+}
+
 func TestIndexBaseInvalida(t *testing.T) {
 	for _, malo := range []string{"/o/../x", "/o/Casa", `/o/a"><x`, "/x/casa", "/o/casa/", "/o/-a"} {
 		h := pedirIndex(t, malo)
@@ -55,6 +71,7 @@ func TestIndexConBaseCambiaElETag(t *testing.T) {
 		req := httptest.NewRequest("GET", "/", nil)
 		if base != "" {
 			req.Header.Set(auth.HdrBase, base)
+			req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true))
 		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

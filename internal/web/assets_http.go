@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"hash/fnv"
 	"io/fs"
@@ -11,13 +13,39 @@ import (
 	"github.com/diegoparras/cogo/internal/auth"
 )
 
+// scriptEnLinea encuentra los <script> sin src del HTML (el cuerpo de cada uno).
+var scriptEnLinea = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// politicaDelVisor arma el Content-Security-Policy del index.html. El visor comparte origen con el hall y con
+// todas las oficinas del edificio: sin esta política, un XSS en una nota compartida podría pedirle al hall una
+// llave sobre la oficina personal de quien la abre. Los scripts en línea (hoy, sólo el del tema) entran por su
+// hash, calculado acá del HTML embebido: si alguien cambia ese script, el hash se recalcula solo y la página no
+// se rompe en silencio; y si agrega un manejador en línea (onclick=), la prueba de integridad lo frena.
+func politicaDelVisor(html string) string {
+	var hashes []string
+	for _, m := range scriptEnLinea.FindAllStringSubmatch(html, -1) {
+		// El navegador normaliza los fines de línea al leer el HTML; el hash es del texto ya normalizado.
+		suma := sha256.Sum256([]byte(strings.ReplaceAll(m[1], "\r\n", "\n")))
+		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(suma[:])+"'")
+	}
+	script := "script-src 'self'"
+	if len(hashes) > 0 {
+		script += " " + strings.Join(hashes, " ")
+	}
+	return "default-src 'self'; " + script + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+		"connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
+}
+
 // idOficina es la regla de los ids de oficina del edificio.
 var idOficina = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,39}$`)
 
 // baseDelPedido es el valor del <base href> para este pedido: "/" a secas, o
 // "/o/<id>/" cuando la portería dice (HdrBase) que el visor cuelga de una
-// oficina. Lo que no cumple la regla no se inserta: cae a "/".
+// oficina (sólo se le cree si el pedido llegó por la portería). Lo que no cumple la regla no se inserta: cae a "/".
 func baseDelPedido(r *http.Request) string {
+	if !auth.DetrasDePorteriaReq(r) {
+		return "/" // fuera de la portería el encabezado lo escribe cualquiera: no se le cree
+	}
 	b := r.Header.Get(auth.HdrBase)
 	if id, ok := strings.CutPrefix(b, "/o/"); ok && idOficina.MatchString(id) {
 		return b + "/"
@@ -69,6 +97,7 @@ func servidorDeAssets(sub fs.FS) http.Handler {
 	// El index.html lleva un <base href="/"> que se cambia en cada pedido según
 	// HdrBase; el ETag sale del HTML ya armado, así dos bases no comparten etiqueta.
 	indice, _ := fs.ReadFile(sub, "index.html")
+	csp := politicaDelVisor(string(indice))
 
 	archivos := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +109,7 @@ func servidorDeAssets(sub fs.FS) http.Handler {
 			et := fmt.Sprintf(`"%016x"`, h.Sum64())
 			w.Header().Set("ETag", et)
 			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Security-Policy", csp)
 			if r.Header.Get("If-None-Match") == et {
 				w.WriteHeader(http.StatusNotModified)
 				return
