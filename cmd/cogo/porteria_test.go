@@ -449,11 +449,12 @@ func TestPruebaHealthzYAuth(t *testing.T) {
 	if c := e.pedido("GET", "/auth/me", "").Code; c != http.StatusNotFound {
 		t.Errorf("sin manejador de auth: %d", c)
 	}
-	// El hall y la API del edificio son de la tarea 10: hasta entonces, 404.
-	for _, ruta := range []string{"/", "/edificio/api/personas"} {
-		if c := e.pedido("GET", ruta, "", "X-Prueba-Persona", "diego@x.com").Code; c != http.StatusNotFound {
-			t.Errorf("%s: %d", ruta, c)
-		}
+	// «/» es el hall; y la API del edificio es sólo de quien administra (el detalle: hall_api_test.go).
+	if c := e.pedido("GET", "/", "", "X-Prueba-Persona", "diego@x.com").Code; c != http.StatusFound {
+		t.Errorf("/: %d", c)
+	}
+	if c := e.pedido("GET", "/edificio/api/personas", "", "X-Prueba-Persona", "diego@x.com").Code; c != http.StatusForbidden {
+		t.Errorf("/edificio/api/personas para quien no administra: %d", c)
 	}
 	if h := e.pedido("GET", "/healthz", "").Header().Get("X-Content-Type-Options"); h != "nosniff" {
 		t.Errorf("faltan los encabezados de seguridad: %q", h)

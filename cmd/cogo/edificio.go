@@ -17,6 +17,10 @@ import (
 	"github.com/diegoparras/cogo/internal/edificio"
 )
 
+// ganchoLocal lo llena, sólo al compilar con -tags hall_local, la prueba local del hall (scripts/hall-local.sh):
+// entrada de mentira para ver la pantalla sin Lockatus. En el binario de verdad queda en nil.
+var ganchoLocal func(ed *edificio.Edificio, enc *edificio.Encargado, rutas http.Handler) (http.Handler, func(*http.Request) (string, bool))
+
 // cmdEdificio corre el edificio de oficinas: la portería que autentica, rutea y le pasa cada pedido al
 // proceso de la oficina que corresponde. Es el proceso que se publica; las oficinas son sus hijos.
 func cmdEdificio(args []string) error {
@@ -61,9 +65,14 @@ func cmdEdificio(args []string) error {
 
 	rutasAuth := http.NewServeMux()
 	authn.RegisterRoutes(rutasAuth)
+	var auth http.Handler = rutasAuth
+	persona := authn.Sesion
+	if ganchoLocal != nil { // sólo existe en el binario de prueba (-tags hall_local); en el de verdad es nil
+		auth, persona = ganchoLocal(ed, enc, rutasAuth)
+	}
 	p := nuevaPorteria(opcionesPorteria{
-		Edificio: ed, Encargado: enc, Raiz: os.Getenv("COGO_MCP_TOKEN"), Auth: rutasAuth,
-		Persona: authn.Sesion,
+		Edificio: ed, Encargado: enc, Raiz: os.Getenv("COGO_MCP_TOKEN"), Auth: auth,
+		Persona: persona,
 	})
 	h := securityHeaders(p, os.Getenv("COOKIE_SECURE") == "1")
 

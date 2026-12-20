@@ -471,3 +471,29 @@ func (e *Encargado) Reintentar(id string) {
 	st.caidas, st.problemas = nil, false
 	e.mu.Unlock()
 }
+
+// Actualizar le avisa al encargado que la ficha de la oficina cambió (por ejemplo «siempre prendida»): sin esto sólo
+// se entera la próxima vez que se la usa. Si el encargado todavía no sabe nada de ella, no hace nada.
+func (e *Encargado) Actualizar(o Oficina) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if st := e.ofs[o.ID]; st != nil {
+		st.o = o
+	}
+}
+
+// Mirar devuelve la dirección y el secreto de la oficina sólo si ya está prendida y lista, sin prenderla y sin
+// contarla como en uso: sirve para asomarse (el semáforo del hall) sin mantenerla despierta.
+func (e *Encargado) Mirar(id string) (direccion, secreto string, ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st := e.ofs[id]
+	if st == nil {
+		return "", "", false
+	}
+	e.verCaida(st)
+	if st.proc == nil || st.prendiendo != nil || st.apagando != nil {
+		return "", "", false
+	}
+	return st.proc.Direccion(), st.secreto, true
+}

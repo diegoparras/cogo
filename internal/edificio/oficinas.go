@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
@@ -715,4 +716,61 @@ func (e *Edificio) buscarEn(l []*Oficina, id string) bool {
 		}
 	}
 	return false
+}
+
+// Renombrar cambia el nombre de una oficina abierta. Lo hace una titular; el id no cambia nunca.
+func (e *Edificio) Renombrar(correo, id, nombre string) error {
+	return e.cambiar(func() ([]entrada, error) {
+		correo = Normalizar(correo)
+		o, err := e.abierta(id)
+		if err != nil {
+			return nil, err
+		}
+		if !esTitular(o, correo) {
+			return nil, ErrSinPermiso
+		}
+		nombre = strings.TrimSpace(nombre)
+		if nombre == "" {
+			return nil, ErrNombreVacio
+		}
+		if len([]rune(nombre)) > 80 {
+			return nil, ErrNombreLargo
+		}
+		o.Nombre = nombre
+		return []entrada{ent(correo, "oficina.renombrar", o.ID, nombre)}, nil
+	})
+}
+
+// CerradasDe devuelve las compartidas cerradas hace menos de 30 días donde la persona era titular: las que
+// puede reabrir. La oficina personal no está: vuelve sola cuando se agrega de nuevo a la persona.
+func (e *Edificio) CerradasDe(correo string) []Oficina {
+	c := Normalizar(correo)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := []Oficina{}
+	for _, o := range e.oficinas {
+		if o.Tipo == TipoCompartida && o.CerradaEl != "" && esTitular(o, c) && e.hace(o.CerradaEl) <= diasReabrir*24*time.Hour {
+			out = append(out, copiar(*o))
+		}
+	}
+	return out
+}
+
+// SeBorraEl dice cuándo se borra para siempre una oficina cerrada (a los 30 días de cerrarse). Vacío si no está cerrada.
+func (o Oficina) SeBorraEl() string {
+	t, err := time.Parse(time.RFC3339, o.CerradaEl)
+	if err != nil {
+		return ""
+	}
+	return t.Add(diasReabrir * 24 * time.Hour).UTC().Format(time.RFC3339)
+}
+
+// Admins devuelve los correos de COGO_ADMINS, ordenados.
+func (e *Edificio) Admins() []string {
+	out := make([]string, 0, len(e.admins))
+	for a := range e.admins {
+		out = append(out, a)
+	}
+	sort.Strings(out)
+	return out
 }

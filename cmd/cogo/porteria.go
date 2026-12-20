@@ -14,6 +14,8 @@ import (
 
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/edificio"
+	"github.com/diegoparras/cogo/internal/edificio/hall"
+	"github.com/diegoparras/cogo/internal/web"
 )
 
 // opcionesPorteria es lo que necesita la portería para armarse. Todo lo que toca el mundo (el login, el
@@ -36,6 +38,8 @@ type porteria struct {
 	porLlave  *ipLimiter
 	porIP     *ipLimiter
 	conocidas map[string]bool // las herramientas que existen: sólo esas nombres van a la auditoría
+	hall      *hallAPI        // /edificio/api
+	estaticos http.Handler    // el hall: /edificio/…
 }
 
 // topeCuerpoMCP es lo más grande que la portería acepta leer de un pedido MCP para ver qué herramienta llama.
@@ -46,7 +50,10 @@ func nuevaPorteria(o opcionesPorteria) *porteria {
 	for _, n := range herramientasMCP() {
 		conocidas[n] = true
 	}
-	return &porteria{opcionesPorteria: o, porLlave: newIPLimiter(10, 40), porIP: newIPLimiter(20, 60), conocidas: conocidas}
+	p := &porteria{opcionesPorteria: o, porLlave: newIPLimiter(10, 40), porIP: newIPLimiter(20, 60), conocidas: conocidas,
+		estaticos: hall.Servir(web.Compartidos())}
+	p.hall = nuevoHallAPI(p)
+	return p
 }
 
 // quien es la identidad con la que la portería presenta al que llama dentro de la oficina.
@@ -93,8 +100,9 @@ func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	esMCP := resto == "/mcp"
 	esAPI := strings.HasPrefix(resto, "/api/")
+	esHall := path == "/edificio/api" || strings.HasPrefix(path, "/edificio/api/")
 
-	if (esMCP || esAPI) && !p.porIP.allow(clientIP(r), time.Now()) {
+	if (esMCP || esAPI || esHall) && !p.porIP.allow(clientIP(r), time.Now()) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
@@ -171,11 +179,20 @@ func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.pasar(w, r, o, "/o/"+id, resto, quien{nombre: "user:" + correo, titular: papel == edificio.PapelTitular}, nil)
 		}
 
-	// 7. /edificio/api/...: la Task 10 (la API del hall).
-	case strings.HasPrefix(path, "/edificio/api/"):
-		http.NotFound(w, r)
+	// 7. /edificio/api/...: la API del hall (persona con sesión, o la raíz para lo de quien administra).
+	case esHall:
+		p.hall.ServeHTTP(w, r)
 
-	// 8. El resto es el hall: la Task 10.
+	// 8. El hall: la pantalla y sus archivos. Son públicos (no dicen nada); lo que muestran lo pide a la API.
+	case path == "/edificio":
+		http.Redirect(w, r, "/edificio/", http.StatusMovedPermanently)
+	case strings.HasPrefix(path, "/edificio/"):
+		p.estaticos.ServeHTTP(w, r)
+
+	// 9. La entrada: al volver de Lockatus se cae en «/», que es el hall.
+	case path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		http.Redirect(w, r, "/edificio/", http.StatusFound)
+
 	default:
 		http.NotFound(w, r)
 	}

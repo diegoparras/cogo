@@ -720,3 +720,59 @@ func TestArranqueFallidoEsperaAQueElColgadoMuera(t *testing.T) {
 		s()
 	}
 }
+
+func TestActualizarHaceQueUnaOficinaYaPrendidaNoSeApague(t *testing.T) {
+	a := &arrancadorFalso{}
+	r := nuevoReloj()
+	e := encargadoDePrueba(a, r, 5)
+	o := of("ana")
+	_, _, soltar, err := e.Usar(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soltar()
+	// Se marca «siempre prendida» con la oficina ya prendida: sin Actualizar, el encargado no se entera.
+	o.SiemprePrendida = true
+	e.Actualizar(o)
+	r.Sumar(2 * time.Hour)
+	e.Revisar()
+	if p, _ := e.Estado("ana"); !p {
+		t.Fatal("una oficina marcada siempre prendida no se apaga por quieta")
+	}
+	// Y al revés: desmarcada, vuelve a apagarse.
+	o.SiemprePrendida = false
+	e.Actualizar(o)
+	e.Revisar()
+	if p, _ := e.Estado("ana"); p {
+		t.Fatal("desmarcada y quieta, se apaga")
+	}
+	// Una que el encargado no conoce no se inventa.
+	e.Actualizar(of("nadie"))
+	if p, pr := e.Estado("nadie"); p || pr {
+		t.Fatal("Actualizar no prende ni crea estado")
+	}
+}
+
+func TestMirarSoloSiEstaPrendidaYNoLaCuentaEnUso(t *testing.T) {
+	a := &arrancadorFalso{}
+	r := nuevoReloj()
+	e := encargadoDePrueba(a, r, 5)
+	if _, _, ok := e.Mirar("ana"); ok {
+		t.Fatal("apagada no se mira")
+	}
+	_, secreto, soltar, err := e.Usar(context.Background(), of("ana"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	soltar()
+	dir, sec, ok := e.Mirar("ana")
+	if !ok || dir == "" || sec != secreto {
+		t.Fatalf("prendida se mira: %q %q %v", dir, sec, ok)
+	}
+	// Mirar no cuenta como trabajo: pasada la quietud, se apaga igual.
+	r.Sumar(20 * time.Minute)
+	e.Revisar()
+	if _, _, ok := e.Mirar("ana"); ok {
+		t.Fatal("quieta se apagó: mirarla no la mantuvo despierta")
+	}
+}

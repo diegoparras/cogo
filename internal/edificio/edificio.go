@@ -100,6 +100,7 @@ var (
 	ErrPapelInvalido      = errors.New("Ese papel no existe.")
 	ErrNombreVacio        = errors.New("Poné un nombre.")
 	ErrPersonalNoSeCierra = errors.New("Tu oficina personal no se cierra mientras estés en el edificio.")
+	ErrNombreLargo        = errors.New("Ese nombre es demasiado largo.")
 )
 
 const (

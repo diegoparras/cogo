@@ -830,3 +830,83 @@ func TestBarridoDeCerradasSoloPorFormaYFecha(t *testing.T) {
 		t.Error("la vieja sin registro tendría que haberse borrado")
 	}
 }
+
+func TestRenombrarSoloLaTitular(t *testing.T) {
+	e, _, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	c, err := e.AbrirCompartida("ana@x.com", "Casa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Invitar("ana@x.com", c.ID, "luis@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ResponderInvitacion("luis@x.com", c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Renombrar("luis@x.com", c.ID, "Mía"); !errors.Is(err, ErrSinPermiso) {
+		t.Fatalf("un miembro no renombra: %v", err)
+	}
+	if err := e.Renombrar("ana@x.com", c.ID, "   "); !errors.Is(err, ErrNombreVacio) {
+		t.Fatalf("sin nombre: %v", err)
+	}
+	if err := e.Renombrar("ana@x.com", c.ID, strings.Repeat("a", 81)); !errors.Is(err, ErrNombreLargo) {
+		t.Fatalf("nombre largo: %v", err)
+	}
+	if err := e.Renombrar("ana@x.com", c.ID, " Casa grande "); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := e.Oficina(c.ID)
+	if o.Nombre != "Casa grande" || o.ID != c.ID {
+		t.Fatalf("el nombre cambia y el id no: %+v", o)
+	}
+}
+
+func TestCerradasDeSonLasQueLaPersonaPuedeReabrir(t *testing.T) {
+	e, r, _ := nuevo(t)
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	c, _ := e.AbrirCompartida("ana@x.com", "Casa")
+	if got := e.CerradasDe("ana@x.com"); len(got) != 0 {
+		t.Fatalf("abierta no cuenta: %v", got)
+	}
+	if _, err := e.PedirCierre("ana@x.com", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := e.CerradasDe(" ANA@x.com ")
+	if len(got) != 1 || got[0].ID != c.ID {
+		t.Fatalf("ana la puede reabrir: %v", got)
+	}
+	if got[0].SeBorraEl() == "" {
+		t.Fatal("tiene que decir cuándo se borra")
+	}
+	if got := e.CerradasDe("luis@x.com"); len(got) != 0 {
+		t.Fatalf("luis no era titular: %v", got)
+	}
+	r.pasan(dias(31))
+	if got := e.CerradasDe("ana@x.com"); len(got) != 0 {
+		t.Fatalf("pasados los 30 días ya no: %v", got)
+	}
+}
+
+func TestAuditoriaDevuelveLoUltimoPrimero(t *testing.T) {
+	e, _, _ := nuevo(t)
+	if rs, err := e.Auditoria(10); err != nil || len(rs) != 0 {
+		t.Fatalf("sin archivo no hay nada: %v %v", rs, err)
+	}
+	persona(t, e, "ana@x.com")
+	persona(t, e, "luis@x.com")
+	e.Registrar("token:x", "llave.herramienta-rechazada", "ana", "recall")
+	rs, err := e.Auditoria(2)
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("pedí 2: %v %v", rs, err)
+	}
+	if rs[0].Que != "llave.herramienta-rechazada" || rs[1].Que != "persona.agregar" || rs[1].A != "luis@x.com" {
+		t.Fatalf("el más nuevo primero: %+v", rs)
+	}
+	todos, _ := e.Auditoria(0)
+	if len(todos) != 3 {
+		t.Fatalf("sin tope trae todo: %d", len(todos))
+	}
+}
