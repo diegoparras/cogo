@@ -534,6 +534,12 @@ Respaldá `/edificio` igual que `/vault`.
 > montarlo, vive adentro del contenedor y **cada redeploy lo borra**: se pierden las personas, las oficinas nuevas y las
 > llaves creadas en el edificio, y además la migración corre de nuevo y **resucita las llaves migradas que habías
 > revocado** en el edificio.
+>
+> Por eso la imagen declara `COGO_EDIFICIO_EXIGIR_VOLUMEN=1` y `cogo edificio` **no arranca** si la carpeta del
+> edificio vive en la capa del contenedor (lo ve porque tiene el mismo disco que `/`). El error dice «no es un
+> volumen»: montá un volumen (o una carpeta del servidor) en `/edificio` y volvé a arrancar. Para una prueba en la que
+> perderlo todo no importa, `COGO_EDIFICIO_EFIMERO=1` lo permite a propósito. Fuera de Docker (sin esa variable) no
+> se revisa nada, y sólo se revisa en Linux.
 
 ### Variables
 
@@ -542,7 +548,9 @@ Respaldá `/edificio` igual que `/vault`.
 | `COGO_ADMINS` | — (obligatoria) | los correos, separados por coma, de quienes administran el edificio. |
 | `COGO_DUENO_DEL_VAULT` | el primer correo de `COGO_ADMINS` | de quién es el `/vault` de hoy. Hace falta sólo si hay más de un administrador y el vault no es del primero. Tiene que ser uno de `COGO_ADMINS`. |
 | `COGO_EDIFICIO_MAX_PRENDIDAS` | `20` | cuántas oficinas pueden estar prendidas a la vez. Al llegar al tope se apaga la que lleva más tiempo quieta (nunca una «siempre prendida»); si todas están trabajando, el pedido recibe 503 con `Retry-After: 5`. |
-| `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Si esa carpeta no existe, no se migra nada. En Docker ya viene puesta. |
+| `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Sin la marca `migrado.json`, tiene que ser una carpeta que existe y tiene `.cogo/`; si no, `cogo edificio` no arranca (ver abajo). En Docker ya viene puesta. **`COGO_VAULT=ninguno`** es el permiso para una instalación nueva, sin vault de hoy: no migra nada y escribe la marca. |
+| `COGO_EDIFICIO_EXIGIR_VOLUMEN` | `1` en la imagen; sin definir fuera de Docker | con `1`, `cogo edificio` no arranca si `--dir` vive en la capa del contenedor (mismo disco que `/`), porque se perdería en cada redeploy. Sólo Linux. |
+| `COGO_EDIFICIO_EFIMERO` | — | con `1`, permite a propósito que el edificio viva en la capa del contenedor (una prueba): se pierde en cada redeploy. |
 | `COGO_MCP_TOKEN` | — | la llave raíz. En el edificio sigue entrando a la oficina del vault de hoy como siempre (por `/mcp` y por `/api/`, también `cogo run`). En `/edificio/api` da de alta y saca personas (eso arma o cierra su oficina personal y habilita su entrada), ve las oficinas, los vínculos y la auditoría, y maneja «Siempre prendida» y «Volver a intentar»; no crea oficinas compartidas ni llaves y no entra a ninguna oficina. Cuidala: filtrada, alcanza para meter a alguien en el edificio. |
 
 Las oficinas se apagan solas tras 15 minutos sin pedidos. El proceso de una oficina nueva no recibe las claves del
@@ -566,12 +574,18 @@ La primera vez que `cogo edificio` arranca y no encuentra la marca `migrado.json
 
 > **Antes del primer arranque, confirmá que `/vault` es el volumen de siempre** (el mismo servicio: sólo cambia el
 > comando y se suma `/edificio`). La imagen declara `COGO_VAULT=/vault` y `VOLUME ["/vault"]`, así que `/vault` existe
-> siempre: si no está montado el volumen real, Docker pone uno anónimo vacío, la migración arma la oficina sin llaves y
-> escribe `migrado.json`. Al montar después el volumen real se ven las notas, pero las llaves no pasan nunca (dan 401 y
-> el log dice «ya estaba migrado»). **El remedio:** pará el edificio, borrá **sólo** `/edificio/migrado.json` y volvé a
-> arrancar: encuentra la oficina del vault de hoy y completa las llaves sin duplicar.
+> siempre: si no está montado el volumen real, Docker pone uno anónimo y vacío. **Eso ya no pasa de largo:** sin la
+> marca `migrado.json`, `cogo edificio` sólo migra una carpeta que existe **y tiene `.cogo/`** (el vault de
+> producción tiene `.cogo/tokens.json`, así que no lo frena); un `/vault` vacío, o que no existe, es un error y no se
+> escribe ninguna marca. Montá el volumen real y volvé a arrancar. Un vault con `.cogo/` pero sin `tokens.json` sí
+> migra, sin llaves. Una **instalación nueva sin vault** lo dice con `COGO_VAULT=ninguno`: no migra nada, escribe la
+> marca y arranca (las personas y las oficinas se arman desde el hall).
 
-Con la marca, no vuelve a hacer nada. Si el proceso se corta a la mitad, la marca no está y la próxima vez completa lo
+Con la marca, no vuelve a hacer nada ni mira el vault (no importa si `/vault` existe o está vacío); lo único que
+hace es **avisar fuerte en el log, en cada arranque**, si el `tokens.json` del vault tiene llaves cuyo hash no está
+entre las del edificio: dice cuántas y sus ids (`tk_…`), nunca el hash ni el secreto. Esas llaves dan 401. Pasa si el
+primer arranque fue con el vault mal montado, o si alguien creó llaves con un `serve` suelto después de la migración.
+Si el proceso se corta a la mitad, la marca no está y la próxima vez completa lo
 que falte sin duplicar (una llave revocada no resucita). La marca y no `oficinas.json` es lo que cuenta, porque
 deshacer o vencer una oficina también escribe `oficinas.json`. Ojo con las llaves: después de la marca, `tokens.json` y el edificio no se sincronizan (ver «Cómo volver atrás»).
 
@@ -580,12 +594,26 @@ deshacer o vencer una oficina también escribe `oficinas.json`. Ojo con las llav
 
 **Si `cogo edificio` no arranca en la migración**, el error dice qué falta:
 
-- *«el edificio ya tiene cosas pero no la oficina del vault de hoy ni la marca de migración»*: pasa si el edificio
-  arrancó una vez sin el vault (por ejemplo, `COGO_VAULT` apuntaba a una carpeta que no existía y se dieron de alta
-  personas) y después se montó el vault. La portería no sabe qué falta y se niega a adivinar. Mientras tanto podés
-  seguir con `serve` y el mismo `/vault`. Si lo que hay en `/edificio` no importa (una prueba), parala, guardá una copia
-  de la carpeta y vaciala (ojo: eso borra también las carpetas de las oficinas nuevas, `oficinas/`), y volvé a
-  arrancar. Si ya hay cosas que importan, no lo toques a mano: guardá la copia y pedí ayuda.
+- *«la carpeta del vault … no existe»*: no hay carpeta en `COGO_VAULT` (por defecto `/vault`) y no hay marca. Si tenías
+  COGO de antes, montá ahí el volumen del vault de siempre; si es una instalación nueva, sin vault, poné
+  `COGO_VAULT=ninguno`. No se escribe nada hasta que lo resuelvas.
+- *«la carpeta del vault … no tiene .cogo/»*: la carpeta existe pero no parece un vault de COGO; en Docker es el
+  `/vault` anónimo y vacío que queda cuando no se montó el volumen real. Montalo y volvé a arrancar. Si es una
+  instalación nueva, `COGO_VAULT=ninguno`; si es una carpeta de notas que COGO nunca usó y querés usarla igual,
+  creale una carpeta `.cogo` adentro.
+- *«… no es una carpeta»*: `COGO_VAULT` apunta a un archivo. Corregilo.
+- *«… la misma o una está adentro de la otra»*: la carpeta del edificio (`--dir`) y la del vault (`COGO_VAULT`) no
+  pueden ser la misma ni quedar una dentro de la otra (por ejemplo, `--dir /vault/edificio`): el vault leería las
+  notas de todas las oficinas como suyas. Se compara con los enlaces simbólicos resueltos y se revisa **siempre**, con
+  o sin marca, antes de crear nada. Poné el edificio en su propia carpeta (`/edificio`). Con `COGO_VAULT=ninguno` no
+  aplica.
+- *«… no es un volumen»*: ver «El volumen `/edificio`».
+- *«el edificio ya tiene cosas pero no la oficina del vault de hoy ni la marca de migración»*: pasa si en `/edificio`
+  hay personas u oficinas pero falta la marca y la oficina del vault de hoy (un `/edificio` armado a mano o por una
+  versión de prueba). La portería no sabe qué falta y se niega a adivinar. Mientras tanto podés seguir con `serve` y el
+  mismo `/vault`. Si lo que hay en `/edificio` no importa (una prueba), parala, guardá una copia de la carpeta y
+  vaciala (ojo: eso borra también las carpetas de las oficinas nuevas, `oficinas/`), y volvé a arrancar. Si ya hay
+  cosas que importan, no lo toques a mano: guardá la copia y pedí ayuda.
 - *«el dueño del vault … tiene que estar entre los administradores»*: `COGO_DUENO_DEL_VAULT` (o el primer correo de
   `COGO_ADMINS`) no está en `COGO_ADMINS`. Corregí la variable.
 - *«… tiene que ser un correo»*: al dueño le falta la `@`, tiene espacios, dos `@`, o la `@` está al principio o al
@@ -596,8 +624,14 @@ deshacer o vencer una oficina también escribe `oficinas.json`. Ojo con las llav
 - *«la llave … el vencimiento … no es una fecha»*: una llave de `tokens.json` tiene un vencimiento que no se entiende.
   Corregilo en el archivo.
 - *«no se pudo mirar la carpeta del vault …»*: la carpeta existe pero no se puede mirar (por ejemplo, permisos). Corta el arranque; corregí los permisos.
-- Si `COGO_VAULT` no existe, o no es una carpeta, **no es un error**: se avisa en el log, no se migra nada y el
-  edificio arranca sin la oficina del vault de hoy. Fijate en ese aviso.
+
+**Si el vault estaba mal montado y la marca ya quedó puesta** (un primer arranque con una versión anterior a este
+arreglo, que migraba un `/vault` vacío): el log grita «ATENCIÓN: N llave(s) … no están en el edificio». El remedio es
+el de siempre: pará el edificio, montá el vault de verdad, borrá **sólo** `/edificio/migrado.json` y volvé a arrancar;
+ahora el vault existe y tiene `.cogo/`, así que encuentra la oficina del vault de hoy y completa las llaves sin
+duplicar. Si en cambio la marca vino de `COGO_VAULT=ninguno` y después quisieras migrar un vault, sólo se puede si el
+edificio sigue vacío (sin personas, oficinas ni llaves); si ya tiene cosas, el arranque se niega («el edificio ya tiene
+cosas pero no la oficina del vault de hoy») y no hay que tocarlo a mano: guardá una copia y pedí ayuda.
 
 `tokens.json` y el vault **no se tocan nunca**: la migración sólo los lee.
 

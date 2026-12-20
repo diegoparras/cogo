@@ -101,6 +101,23 @@ protege cada pieza.
 - **Todas las oficinas comparten origen** (mismo dominio y puerto, distinto `/o/<id>/`). Por eso el visor que sirve
   cada oficina es de confianza: lo escribe COGO, no las personas, y todo texto que viene de una persona o de un agente
   se pinta como texto, nunca como HTML. Una oficina no debe servir contenido ajeno como página.
+- **El visor lleva una política de contenido (CSP).** Como comparte origen con el hall y con todas las oficinas, un
+  XSS futuro en una nota compartida podría pedirle al hall una llave sobre la oficina personal de quien la abre. Por eso
+  el `index.html` del visor sale (con y sin portería) con `Content-Security-Policy: default-src 'self'; script-src 'self'
+  'sha256-…'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self';
+  frame-ancestors 'none'`. Los scripts quedan limitados a los archivos del propio visor y al único `<script>` en línea
+  (el del tema), que entra por su hash: el hash se calcula al arrancar del HTML embebido, así que si ese script cambia
+  la página no se rompe en silencio. Una prueba frena además los manejadores en línea (`onclick=`), `eval`,
+  `new Function` y los recursos de otro origen. No hay `unsafe-inline` ni `unsafe-eval` para scripts. (Los estilos sí
+  permiten `unsafe-inline`: el visor arma estilos por JavaScript.)
+- **La IP del cliente llega a cada oficina.** La portería le pasa a la oficina la IP del cliente en `X-Forwarded-For`
+  (la misma que usa para sus propios límites, y nunca la que mande el cliente) y la oficina sólo le cree a la
+  portería (`COGO_TRUSTED_PROXIES=127.0.0.1/32`): su auditoría y su límite de pedidos ven al cliente de verdad, no a
+  `127.0.0.1`.
+- **El edificio y el vault no se pisan.** `cogo edificio` no arranca si `--dir` y `COGO_VAULT` son la misma carpeta o una
+  cae adentro de la otra (con los enlaces resueltos): si no, el vault leería las notas de todas las oficinas como
+  suyas y el encierro las dejaría pasar. Y con la marca de migración puesta, avisa en el log si el `tokens.json` del
+  vault tiene llaves que el edificio no tiene ([deploy.md §17](deploy.md#17-el-edificio-de-oficinas)).
 - **Lo que ve quien administra el edificio:** nombres, tipos, titulares, cantidad de miembros, tamaños, estado, todos
   los vínculos y la auditoría de la portería. **Nunca el contenido de las notas** por la web. En el disco, quien administra el
   servidor puede leer todo (los vaults son Markdown sin cifrar); el detalle está en [deploy.md §17](deploy.md#lo-que-ve-quien-administra-el-edificio).
