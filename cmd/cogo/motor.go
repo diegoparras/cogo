@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/diegoparras/cogo/internal/afuera"
 	"github.com/diegoparras/cogo/internal/calibracion"
 	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/history"
@@ -178,7 +179,7 @@ func instalarMotor(dir string) error {
 		}
 		registroUso.Olvidar(existen)
 		return motor.EvaluarCon(vault, contras, hoy, evs, motor.Opciones{
-			Penalizados: emisoresPenalizados(evs),
+			Penalizados: emisoresPenalizados(dir, evs),
 		})
 	})
 	log.Printf("cogo: motor de confianza sobre el registro de eventos")
@@ -186,16 +187,26 @@ func instalarMotor(dir string) error {
 }
 
 // emisoresPenalizados devuelve a quiénes dejó de alcanzarles la palabra. Con la
-// calibración apagada —el default— devuelve vacío sin calcular nada: el módulo
-// existe, mira y reporta, pero no toca ningún color hasta que alguien lo
-// encienda a sabiendas.
-func emisoresPenalizados(evs []journal.Event) map[string]bool {
-	if !pars.Bool("calibracion.activa") {
+// calibración apagada —el default— no calcula nada: el módulo existe, mira y
+// reporta, pero no toca ningún color hasta que alguien lo encienda a sabiendas.
+// Lo único que suma siempre son las llaves de afuera.
+func emisoresPenalizados(dir string, evs []journal.Event) map[string]bool {
+	out := map[string]bool{}
+	if pars.Bool("calibracion.activa") {
+		for e := range calibracion.Penalizados(calibracion.Calcular(evs,
+			pars.Entero("calibracion.minimo_declaraciones"),
+			pars.Entero("calibracion.desmentidas_toleradas"))) {
+			out[e] = true
+		}
+	}
+	// Las llaves de afuera nunca llegan a verde con su palabra, con la calibración prendida o no (diseño 7.4).
+	for e := range afuera.Emisores(dir) {
+		out[e] = true
+	}
+	if len(out) == 0 {
 		return nil
 	}
-	return calibracion.Penalizados(calibracion.Calcular(evs,
-		pars.Entero("calibracion.minimo_declaraciones"),
-		pars.Entero("calibracion.desmentidas_toleradas")))
+	return out
 }
 
 // Las ventanas estimadas se recalculan en cada evaluación y se guardan acá. No

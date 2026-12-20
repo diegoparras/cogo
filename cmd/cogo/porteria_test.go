@@ -36,6 +36,8 @@ type recibido struct {
 	SecretoOK    bool   `json:"secreto_ok"`
 	TrailerQuien string `json:"trailer_quien"`
 	XFF          string `json:"xff"`
+	Rol          string `json:"rol"`
+	Afuera       string `json:"afuera"`
 }
 
 // procFalso es una oficina de mentira: un servidor de prueba que cuenta lo que recibió.
@@ -84,6 +86,7 @@ func (a *arrancadorFalso) Arrancar(o edificio.Oficina, secreto string) (edificio
 		_ = json.NewEncoder(w).Encode(recibido{
 			TrailerQuien: r.Trailer.Get("X-Cogo-Quien"), XFF: r.Header.Get("X-Forwarded-For"),
 			Oficina: o.ID, Quien: r.Header.Get("X-Cogo-Quien"), Titular: r.Header.Get("X-Cogo-Titular"),
+			Rol: r.Header.Get("X-Cogo-Rol"), Afuera: r.Header.Get("X-Cogo-Afuera"),
 			SoloLectura: r.Header.Get("X-Cogo-Solo-Lectura"), Base: r.Header.Get("X-Cogo-Base"),
 			Path: r.URL.Path, Query: r.URL.RawQuery, Auth: r.Header.Get("Authorization"), Cookie: r.Header.Get("Cookie"),
 			Cuerpo: b.String(), SecretoOK: r.Header.Get("X-Cogo-Secreto") == secreto,
@@ -645,5 +648,63 @@ func TestPorteriaHerramientaDesconocidaNoSeGuarda(t *testing.T) {
 	}
 	if got.UltimoUso == "" {
 		t.Fatal("la hora sí")
+	}
+}
+
+func TestRolYAfueraLleganALaOficina(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "agente", edificio.OpcionesLlave{Rol: "secretaria", Afuera: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := vio(t, e.pedido("POST", "/o/"+casa+"/mcp", llamada("recall"), "Authorization", "Bearer "+secreto))
+	if r.Rol != "secretaria" || r.Afuera != "1" || r.Quien != "token:agente" {
+		t.Fatalf("la oficina tenía que ver rol y afuera de la llave: %+v", r)
+	}
+	// Una llave sin rol ni afuera llega con rol vacío y afuera 0.
+	s2, _, err := e.ed.CrearLlave("ana@x.com", casa, "casera", edificio.OpcionesLlave{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = vio(t, e.pedido("POST", "/o/"+casa+"/mcp", llamada("recall"), "Authorization", "Bearer "+s2))
+	if r.Rol != "" || r.Afuera != "0" {
+		t.Errorf("llave común: %+v", r)
+	}
+}
+
+func TestRolYAfueraDelClienteSeBorran(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	casa := e.compartida(t, "ana@x.com", "Casa", "")
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "agente", edificio.OpcionesLlave{Rol: "secretaria", Afuera: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := vio(t, e.pedido("POST", "/o/"+casa+"/mcp", llamada("recall"), "Authorization", "Bearer "+secreto,
+		"X-Cogo-Rol", "experto", "X-Cogo-Afuera", "0"))
+	if r.Rol != "secretaria" || r.Afuera != "1" {
+		t.Fatalf("llegaron los del cliente y no los de la llave: %+v", r)
+	}
+	// Una llave de la casa no puede declararse experta ni "de afuera" a mano.
+	s2, _, _ := e.ed.CrearLlave("ana@x.com", casa, "casera", edificio.OpcionesLlave{})
+	r = vio(t, e.pedido("POST", "/o/"+casa+"/mcp", llamada("recall"), "Authorization", "Bearer "+s2,
+		"X-Cogo-Rol", "experto", "X-Cogo-Afuera", "1"))
+	if r.Rol != "" || r.Afuera != "0" {
+		t.Errorf("el cliente se coló: %+v", r)
+	}
+}
+
+func TestPersonaYRaizSinRol(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
+	e.agregar(t, "ana@x.com")
+	r := vio(t, e.pedido("GET", "/api/notes", "", "Authorization", "Bearer "+raizTest, "X-Cogo-Rol", "experto", "X-Cogo-Afuera", "1"))
+	if r.Rol != "" || r.Afuera != "0" || r.Quien != "root" {
+		t.Errorf("raíz: %+v", r)
+	}
+	r = vio(t, e.pedido("GET", "/o/diego/api/notes", "", "X-Prueba-Persona", "diego@x.com", "X-Cogo-Rol", "experto", "X-Cogo-Afuera", "1"))
+	if r.Rol != "" || r.Afuera != "0" || r.Quien != "user:diego@x.com" {
+		t.Errorf("persona: %+v", r)
 	}
 }

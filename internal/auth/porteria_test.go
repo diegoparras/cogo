@@ -72,7 +72,7 @@ func TestEsAdminPorteria(t *testing.T) {
 	}
 	for _, c := range casos {
 		req := httptest.NewRequest("GET", "/api/audit", nil)
-		req = req.WithContext(ConPorteria(req.Context(), c.quien, false, c.titular))
+		req = req.WithContext(ConPorteria(req.Context(), c.quien, false, c.titular, "", false))
 		if got := EsAdmin(req); got != c.want {
 			t.Errorf("%q titular=%v: esperaba %v, dio %v", c.quien, c.titular, c.want, got)
 		}

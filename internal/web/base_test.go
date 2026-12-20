@@ -18,7 +18,7 @@ func pedirIndex(t *testing.T, base string) string {
 	if base != "" {
 		req.Header.Set(auth.HdrBase, base)
 		// Con el encabezado de la portería, el pedido llegó por la portería (el Gate lo estampa).
-		req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true))
+		req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true, "", false))
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -71,7 +71,7 @@ func TestIndexConBaseCambiaElETag(t *testing.T) {
 		req := httptest.NewRequest("GET", "/", nil)
 		if base != "" {
 			req.Header.Set(auth.HdrBase, base)
-			req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true))
+			req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true, "", false))
 		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

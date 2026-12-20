@@ -20,7 +20,7 @@ func pedirIndexCSP(t *testing.T, porteria bool) string {
 	req := httptest.NewRequest("GET", "/", nil)
 	if porteria {
 		req.Header.Set(auth.HdrBase, "/o/casa")
-		req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true))
+		req = req.WithContext(auth.ConPorteria(req.Context(), "diego@x.com", false, true, "", false))
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

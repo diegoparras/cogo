@@ -179,6 +179,9 @@ func armarHandler(dir, httpAddr string, srv *mcp.Server, op opcionesServe) (http
 	if !op.Porteria {
 		h = newTokenLimiter(10, 40).middleware(h) // per-caller rate limit (inside the gate: needs the caller)
 	}
+	if op.Porteria {
+		h = anotarAfuera(dir)(h) // la lista de llaves de afuera, para que el motor no les dé verde
+	}
 	h = authn.Gate(h) // auth (cookie or Bearer), stamps caller+scope
 	if !op.Porteria {
 		h = newIPLimiter(20, 60).middleware(h) // per-IP rate limit

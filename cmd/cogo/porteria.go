@@ -61,6 +61,8 @@ type quien struct {
 	nombre      string // "root", "token:<nombre>" o "user:<correo>"
 	soloLectura bool
 	titular     bool
+	rol         string // el rol de la llave; personas y raíz, vacío
+	afuera      bool   // la llave es de un agente de afuera
 }
 
 func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -288,7 +290,7 @@ func (p *porteria) deUnaLlave(w http.ResponseWriter, r *http.Request, l edificio
 		return
 	}
 	// titular nunca: una llave no administra, ni siquiera en su oficina.
-	p.pasar(w, r, o, "/o/"+o.ID, resto, quien{nombre: "token:" + l.Nombre, soloLectura: l.SoloLectura}, cuerpo)
+	p.pasar(w, r, o, "/o/"+o.ID, resto, quien{nombre: "token:" + l.Nombre, soloLectura: l.SoloLectura, rol: l.Rol, afuera: l.Afuera}, cuerpo)
 }
 
 // anotarUso deja en memoria la hora del pedido de la llave y, si hace falta, el programa y la herramienta. Un
@@ -354,6 +356,8 @@ func (p *porteria) pasar(w http.ResponseWriter, r *http.Request, o edificio.Ofic
 			h.Set(auth.HdrSoloLectura, boolTexto(q.soloLectura))
 			h.Set(auth.HdrTitular, boolTexto(q.titular))
 			h.Set(auth.HdrBase, base)
+			h.Set(auth.HdrRol, q.rol)
+			h.Set(auth.HdrAfuera, boolTexto(q.afuera))
 			// La IP del cliente, la misma que usa la portería para sus límites. Rewrite ya sacó el X-Forwarded-For
 			// que mandó el cliente; la oficina confía en éste porque la portería es su proxy declarado.
 			h.Set("X-Forwarded-For", clientIP(r))
