@@ -180,16 +180,17 @@ func (e *Edificio) crearCarpeta(carpeta string) error {
 
 // cerrar deja la oficina cerrada: carpeta a cerradas/<id>-<AAAAMMDD>, sin invitaciones ni pedido.
 // Los miembros quedan: los que eran titulares la pueden reabrir durante 30 días.
-// Acá van a engancharse revocar sus llaves (tarea 5) y cortar sus vínculos (tarea 6).
-func (e *Edificio) cerrar(o *Oficina) error {
+// Revoca todas las llaves de la oficina; quien cierra queda como quien las revocó y lo que hay que anotar vuelve en las entradas.
+// Acá va a engancharse cortar sus vínculos (tarea 6).
+func (e *Edificio) cerrar(o *Oficina, quien string) ([]entrada, error) {
 	destino := filepath.Join(e.dir, "cerradas", o.ID+"-"+e.ahora().UTC().Format("20060102"))
 	if err := e.mover(o, "oficinas", destino); err != nil {
-		return err
+		return nil, err
 	}
 	o.CerradaEl = e.ts()
 	o.Cierre = nil
 	o.Invitaciones = nil
-	return nil
+	return e.revocarLlaves(quien, func(l Llave) bool { return l.Oficina == o.ID }), nil
 }
 
 func (e *Edificio) reabrir(o *Oficina) error {
@@ -275,8 +276,8 @@ func (e *Edificio) SacarPersona(admin, correo string) error {
 		if i < 0 {
 			return nil, ErrNoEsPersona
 		}
-		// Acá va a engancharse revocar todas sus llaves (tarea 5).
-		var ents []entrada
+		// Sus llaves, en todas las oficinas.
+		ents := e.revocarLlaves(admin, func(l Llave) bool { return l.Creador == correo })
 		for _, o := range e.oficinas {
 			o.Invitaciones = sinInvitacion(o.Invitaciones, correo)
 			if indiceMiembro(o, correo) < 0 {
@@ -287,19 +288,21 @@ func (e *Edificio) SacarPersona(admin, correo string) error {
 					continue
 				}
 				if o.ID == e.personas[i].Oficina {
-					if err := e.cerrar(o); err != nil {
+					rev, err := e.cerrar(o, admin)
+					if err != nil {
 						return nil, err
 					}
-					ents = append(ents, ent(admin, "oficina.cerrar", o.ID, correo))
+					ents = append(append(ents, rev...), ent(admin, "oficina.cerrar", o.ID, correo))
 				}
 				continue
 			}
 			sola := esTitular(o, correo) && cuentaTitulares(o) == 1
 			if sola && len(o.Miembros) == 1 && o.CerradaEl == "" {
-				if err := e.cerrar(o); err != nil {
+				rev, err := e.cerrar(o, admin)
+				if err != nil {
 					return nil, err
 				}
-				ents = append(ents, ent(admin, "oficina.cerrar", o.ID, correo))
+				ents = append(append(ents, rev...), ent(admin, "oficina.cerrar", o.ID, correo))
 				continue
 			}
 			o.Miembros = append(o.Miembros[:indiceMiembro(o, correo)], o.Miembros[indiceMiembro(o, correo)+1:]...)
@@ -448,9 +451,9 @@ func (e *Edificio) SacarMiembro(titular, id, correo string) error {
 		if o.Miembros[i].Papel == PapelTitular && cuentaTitulares(o) == 1 {
 			return nil, ErrUltimaTitular
 		}
-		// Acá va a engancharse revocar sus llaves en esta oficina (tarea 5).
+		rev := e.revocarLlaves(titular, func(l Llave) bool { return l.Oficina == o.ID && l.Creador == correo })
 		o.Miembros = append(o.Miembros[:i], o.Miembros[i+1:]...)
-		return []entrada{ent(titular, "oficina.sacar-miembro", o.ID, correo)}, nil
+		return append(rev, ent(titular, "oficina.sacar-miembro", o.ID, correo)), nil
 	})
 }
 
@@ -470,14 +473,15 @@ func (e *Edificio) Irse(correo, id string) error {
 			if len(o.Miembros) > 1 {
 				return nil, ErrUltimaTitular
 			}
-			if err := e.cerrar(o); err != nil {
+			rev, err := e.cerrar(o, correo)
+			if err != nil {
 				return nil, err
 			}
-			return []entrada{ent(correo, "oficina.irse", o.ID, ""), ent(correo, "oficina.cerrar", o.ID, "")}, nil
+			return append([]entrada{ent(correo, "oficina.irse", o.ID, "")}, append(rev, ent(correo, "oficina.cerrar", o.ID, ""))...), nil
 		}
-		// Acá va a engancharse revocar sus llaves en esta oficina (tarea 5).
+		rev := e.revocarLlaves(correo, func(l Llave) bool { return l.Oficina == o.ID && l.Creador == correo })
 		o.Miembros = append(o.Miembros[:i], o.Miembros[i+1:]...)
-		return []entrada{ent(correo, "oficina.irse", o.ID, "")}, nil
+		return append([]entrada{ent(correo, "oficina.irse", o.ID, "")}, rev...), nil
 	})
 }
 
@@ -526,11 +530,12 @@ func (e *Edificio) PedirCierre(titular, id string) (bool, error) {
 		}
 		ents := []entrada{ent(titular, "oficina.pedir-cierre", o.ID, "")}
 		if !faltan {
-			if err := e.cerrar(o); err != nil {
+			rev, err := e.cerrar(o, titular)
+			if err != nil {
 				return nil, err
 			}
 			cerrada = true
-			ents = append(ents, ent(titular, "oficina.cerrar", o.ID, ""))
+			ents = append(append(ents, rev...), ent(titular, "oficina.cerrar", o.ID, ""))
 		}
 		return ents, nil
 	})
@@ -588,6 +593,13 @@ func (e *Edificio) Vencer() ([]string, error) {
 			quedan = append(quedan, o)
 		}
 		e.oficinas = quedan
+		vivas := e.llaves[:0:0]
+		for _, l := range e.llaves {
+			if e.buscarEn(quedan, l.Oficina) {
+				vivas = append(vivas, l)
+			}
+		}
+		e.llaves = vivas
 		return ents, nil
 	})
 	if err != nil {
@@ -682,4 +694,13 @@ func (e *Edificio) TocarUso(id string) {
 		o.UltimoUso = previo
 		_ = e.guardar()
 	}
+}
+
+func (e *Edificio) buscarEn(l []*Oficina, id string) bool {
+	for _, o := range l {
+		if o.ID == id {
+			return true
+		}
+	}
+	return false
 }

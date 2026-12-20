@@ -123,13 +123,15 @@ func correoValido(c string) bool {
 
 // Edificio es la portería: todas las personas y oficinas, con un mutex para el proceso.
 type Edificio struct {
-	mu       sync.Mutex
-	dir      string
-	admins   map[string]bool
-	ahora    func() time.Time
-	personas []Persona
-	oficinas []*Oficina
-	deshacer []func() // efectos en disco de la operación en curso, para volver atrás si falla
+	mu           sync.Mutex
+	dir          string
+	admins       map[string]bool
+	ahora        func() time.Time
+	personas     []Persona
+	oficinas     []*Oficina
+	llaves       []Llave
+	herramientas map[string]bool // nombres que un alcance puede nombrar (HerramientasValidas)
+	deshacer     []func()        // efectos en disco de la operación en curso, para volver atrás si falla
 }
 
 // escribir es la escritura atómica a disco; es una variable para que las pruebas puedan hacerla fallar.
@@ -157,6 +159,9 @@ func Abrir(o Opciones) (*Edificio, error) {
 		return nil, err
 	}
 	if err := leerJSON(filepath.Join(dir, "oficinas.json"), &e.oficinas); err != nil {
+		return nil, err
+	}
+	if err := leerJSON(filepath.Join(dir, "llaves.json"), &e.llaves); err != nil {
 		return nil, err
 	}
 	for i := range e.personas {
@@ -199,13 +204,16 @@ func (e *Edificio) guardar() error {
 	for _, par := range []struct {
 		nombre string
 		valor  any
-	}{{"oficinas.json", e.oficinas}, {"personas.json", e.personas}} {
+	}{{"oficinas.json", e.oficinas}, {"llaves.json", e.llaves}, {"personas.json", e.personas}} {
 		v := par.valor
 		if par.nombre == "oficinas.json" && len(e.oficinas) == 0 {
 			v = []*Oficina{}
 		}
 		if par.nombre == "personas.json" && len(e.personas) == 0 {
 			v = []Persona{}
+		}
+		if par.nombre == "llaves.json" && len(e.llaves) == 0 {
+			v = []Llave{}
 		}
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
@@ -221,10 +229,11 @@ func (e *Edificio) guardar() error {
 type instantanea struct {
 	personas []Persona
 	oficinas []*Oficina
+	llaves   []Llave
 }
 
 func (e *Edificio) foto() instantanea {
-	s := instantanea{personas: append([]Persona(nil), e.personas...)}
+	s := instantanea{personas: append([]Persona(nil), e.personas...), llaves: append([]Llave(nil), e.llaves...)}
 	for _, o := range e.oficinas {
 		c := copiar(*o)
 		s.oficinas = append(s.oficinas, &c)
@@ -244,7 +253,7 @@ func (e *Edificio) cambiar(fn func() ([]entrada, error)) error {
 		err = e.guardar()
 	}
 	if err != nil {
-		e.personas, e.oficinas = antes.personas, antes.oficinas
+		e.personas, e.oficinas, e.llaves = antes.personas, antes.oficinas, antes.llaves
 		for i := len(e.deshacer) - 1; i >= 0; i-- {
 			e.deshacer[i]()
 		}
