@@ -60,7 +60,7 @@ la indica.
 
 ---
 
-### Tarea 1: el encierro de las rutas de prueba
+### Task 1: el encierro de las rutas de prueba
 
 **Archivos:**
 - Modificar: `internal/core/evidence.go` (`resolveRefPath`, línea ~345)
@@ -100,7 +100,7 @@ la indica.
 - [ ] **Paso 4: verlas pasar.** El mismo comando, y después PRUEBA `./internal/core/...`. Esperado: todo verde.
 - [ ] **Paso 5: commit.** `feat(core): encierro de las rutas de prueba`.
 
-### Tarea 2: `cogo serve --detras-de-porteria`
+### Task 2: `cogo serve --detras-de-porteria`
 
 **Archivos:**
 - Modificar:
@@ -159,7 +159,7 @@ la indica.
   `TestLaConfiguracionRechazaLoMalFormado` en Windows, que en Linux pasa.
 - [ ] **Paso 5: commit.** `feat(serve): modo detrás de la portería`.
 
-### Tarea 3: el visor bajo `/o/<id>/`
+### Task 3: el visor bajo `/o/<id>/`
 
 **Archivos:**
 - Modificar:
@@ -188,7 +188,7 @@ la indica.
 - [ ] **Paso 4: verlas pasar,** y además `node --check internal/web/assets/app.js`. Esperado: sin errores.
 - [ ] **Paso 5: commit.** `feat(web): el visor anda bajo el camino de su oficina`.
 
-### Tarea 4: personas y oficinas
+### Task 4: personas y oficinas
 
 **Archivos:**
 - Crear:
@@ -279,7 +279,7 @@ var ErrSinPermiso, ErrNoExiste, ErrUltimaTitular, ErrAdminPorEntorno error
 - [ ] **Paso 4: verlas pasar.** El mismo comando.
 - [ ] **Paso 5: commit.** `feat(edificio): personas y oficinas`.
 
-### Tarea 5: llaves
+### Task 5: llaves
 
 **Archivos:**
 - Crear: `internal/edificio/llaves.go`
@@ -325,7 +325,7 @@ var ErrNombreEnUso error // «Ya hay una llave con ese nombre en esta oficina.»
 - [ ] **Paso 4: verlas pasar.** PRUEBA `./internal/edificio/ -race`.
 - [ ] **Paso 5: commit.** `feat(edificio): llaves por oficina`.
 
-### Tarea 6: vínculos
+### Task 6: vínculos
 
 **Archivos:**
 - Crear: `internal/edificio/vinculos.go`
@@ -359,7 +359,7 @@ func (e *Edificio) Vinculos() []Vinculo // para quien administra
 - [ ] **Paso 4: verlas pasar.** PRUEBA `./internal/edificio/ -race`.
 - [ ] **Paso 5: commit.** `feat(edificio): vínculos entre oficinas`.
 
-### Tarea 7: prender y apagar oficinas
+### Task 7: prender y apagar oficinas
 
 **Archivos:**
 - Crear:
@@ -420,7 +420,7 @@ func Ambiente(o Oficina, entorno []string, edificioDir string) []string
 - [ ] **Paso 4: verlas pasar.** PRUEBA `./internal/edificio/ -race`.
 - [ ] **Paso 5: commit.** `feat(edificio): el encargado que prende y apaga oficinas`.
 
-### Tarea 8: `cogo edificio`, la portería
+### Task 8: `cogo edificio`, la portería
 
 **Archivos:**
 - Crear:
@@ -494,7 +494,7 @@ func Ambiente(o Oficina, entorno []string, edificioDir string) []string
 - [ ] **Paso 4: verlas pasar.** PRUEBA `./cmd/cogo/ ./internal/... -race`.
 - [ ] **Paso 5: commit.** `feat: cogo edificio, la portería`.
 
-### Tarea 9: el paso desde el COGO de hoy
+### Task 9: el paso desde el COGO de hoy
 
 **Archivos:**
 - Crear: `internal/edificio/migrar.go`
@@ -526,7 +526,7 @@ func Ambiente(o Oficina, entorno []string, edificioDir string) []string
 - [ ] **Paso 4: verlas pasar.** PRUEBA `./internal/edificio/ ./cmd/cogo/`.
 - [ ] **Paso 5: commit.** `feat(edificio): el COGO de hoy pasa a ser la primera oficina`.
 
-### Tarea 10: el hall
+### Task 10: el hall
 
 **Archivos:**
 - Crear:
@@ -578,7 +578,7 @@ func Ambiente(o Oficina, entorno []string, edificioDir string) []string
   dos vistas, en ancho de escritorio y de teléfono. Comparar con la maqueta.
 - [ ] **Paso 6: commit.** `feat(edificio): el hall`.
 
-### Tarea 11: dos oficinas de verdad
+### Task 11: dos oficinas de verdad
 
 **Archivos:**
 - Pruebas: `cmd/cogo/edificio_integracion_test.go`, con la etiqueta de build `integracion`
@@ -603,7 +603,7 @@ func Ambiente(o Oficina, entorno []string, edificioDir string) []string
   después de `go test ./...`.
 - [ ] **Paso 4: commit.** `test: dos oficinas de verdad en el edificio`.
 
-### Tarea 12: versión y documentación
+### Task 12: versión y documentación
 
 **Archivos:**
 - Modificar:
