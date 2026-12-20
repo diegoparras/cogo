@@ -27,6 +27,37 @@ type Llave struct {
 	Alcance     []string `json:"alcance,omitempty"`
 	RevocadaEl  string   `json:"revocada_el,omitempty"`
 	RevocadaPor string   `json:"revocada_por,omitempty"`
+	// Rol es "secretaria", "experto" o vacío (sin rol). Afuera marca la llave de un agente que no es de quien
+	// la creó. Programa y UltimaHerramienta son la actividad que anota la portería. Las llaves viejas quedan
+	// sin rol y de la casa.
+	Rol               string `json:"rol,omitempty"`
+	Afuera            bool   `json:"afuera,omitempty"`
+	Programa          string `json:"programa,omitempty"`
+	UltimaHerramienta string `json:"ultima_herramienta,omitempty"`
+}
+
+const (
+	RolSecretaria = "secretaria"
+	RolExperto    = "experto"
+)
+
+// RolValido dice si r es un rol que existe; vacío (sin rol) vale.
+func RolValido(r string) bool { return r == "" || r == RolSecretaria || r == RolExperto }
+
+// OpcionesLlave son los datos opcionales al crear una llave.
+type OpcionesLlave struct {
+	Vence       string
+	SoloLectura bool
+	Alcance     []string
+	Rol         string
+	Afuera      bool
+}
+
+// CambioLlave dice qué cambiar de una llave viva; los campos nil no se tocan.
+type CambioLlave struct {
+	Rol     *string
+	Afuera  *bool
+	Alcance *[]string
 }
 
 var (
@@ -34,6 +65,7 @@ var (
 	ErrLlaveNoExiste   = errors.New("Esa llave no existe.")
 	ErrVenceInvalido   = errors.New("El vencimiento tiene que ser una fecha AAAA-MM-DD.")
 	ErrAlcanceInvalido = errors.New("El alcance nombra una herramienta que no existe.")
+	ErrRolInvalido     = errors.New("Ese rol no existe: tiene que ser secretaria, experto o ninguno.")
 )
 
 const formatoDia = "2006-01-02"
@@ -106,7 +138,7 @@ func (e *Edificio) hoy() string { return e.ahora().UTC().Format(formatoDia) }
 // CrearLlave la crea quien está adentro de la oficina (titular o miembro). Devuelve el secreto en claro, que
 // no se guarda ni se anota en ningún lado, y la llave sin hash. El nombre no se repite dentro de la oficina,
 // ni siquiera con una llave revocada.
-func (e *Edificio) CrearLlave(correo, id, nombre, vence string, soloLectura bool, alcance []string) (string, Llave, error) {
+func (e *Edificio) CrearLlave(correo, id, nombre string, op OpcionesLlave) (string, Llave, error) {
 	var secreto string
 	var out Llave
 	err := e.cambiar(func() ([]entrada, error) {
@@ -122,25 +154,33 @@ func (e *Edificio) CrearLlave(correo, id, nombre, vence string, soloLectura bool
 		if nombre == "" {
 			return nil, ErrNombreVacio
 		}
+		rol, afuera := op.Rol, op.Afuera
+		if esTitular(o, correo) {
+			if !RolValido(rol) {
+				return nil, ErrRolInvalido
+			}
+		} else {
+			// Un miembro no elige: su llave nace sin rol y de afuera hasta que una titular la toque.
+			rol, afuera = "", true
+		}
 		for _, l := range e.llaves {
 			if l.Oficina == o.ID && strings.EqualFold(l.Nombre, nombre) {
 				return nil, ErrNombreEnUso
 			}
 		}
-		vence = strings.TrimSpace(vence)
+		vence := strings.TrimSpace(op.Vence)
 		if vence != "" {
 			if _, err := time.Parse(formatoDia, vence); err != nil {
 				return nil, ErrVenceInvalido
 			}
 		}
-		for _, h := range alcance {
-			if !e.herramientas[h] {
-				return nil, ErrAlcanceInvalido
-			}
+		if !e.alcanceValido(op.Alcance) {
+			return nil, ErrAlcanceInvalido
 		}
 		secreto = nuevoSecreto()
 		l := Llave{ID: e.idLlaveNuevo(), Oficina: o.ID, Nombre: nombre, Creador: correo, Hash: hashSecreto(secreto),
-			Creada: e.ts(), Vence: vence, SoloLectura: soloLectura, Alcance: append([]string(nil), alcance...)}
+			Creada: e.ts(), Vence: vence, SoloLectura: op.SoloLectura, Alcance: append([]string(nil), op.Alcance...),
+			Rol: rol, Afuera: afuera}
 		e.llaves = append(e.llaves, l)
 		out = l.sinHash()
 		return []entrada{ent(correo, "llave.crear", o.ID, l.ID)}, nil
@@ -149,6 +189,71 @@ func (e *Edificio) CrearLlave(correo, id, nombre, vence string, soloLectura bool
 		return "", Llave{}, err
 	}
 	return secreto, out, nil
+}
+
+func (e *Edificio) alcanceValido(alcance []string) bool {
+	for _, h := range alcance {
+		if !e.herramientas[h] {
+			return false
+		}
+	}
+	return true
+}
+
+// CambiarLlave cambia el rol, si es de afuera o el alcance de una llave sin revocar. Sólo las titulares de la
+// oficina; cada cambio queda en la auditoría de la portería con el nombre de la llave y el valor nuevo.
+func (e *Edificio) CambiarLlave(correo, id, llaveID string, c CambioLlave) error {
+	return e.cambiar(func() ([]entrada, error) {
+		correo = Normalizar(correo)
+		o, err := e.abierta(id)
+		if err != nil {
+			return nil, err
+		}
+		if !esTitular(o, correo) {
+			return nil, ErrSinPermiso
+		}
+		var l *Llave
+		for i := range e.llaves {
+			if e.llaves[i].ID == llaveID && e.llaves[i].Oficina == o.ID && !e.llaves[i].revocada() {
+				l = &e.llaves[i]
+			}
+		}
+		if l == nil {
+			return nil, ErrLlaveNoExiste
+		}
+		if c.Rol != nil && !RolValido(*c.Rol) {
+			return nil, ErrRolInvalido
+		}
+		if c.Alcance != nil && !e.alcanceValido(*c.Alcance) {
+			return nil, ErrAlcanceInvalido
+		}
+		var ents []entrada
+		if c.Rol != nil {
+			l.Rol = *c.Rol
+			v := *c.Rol
+			if v == "" {
+				v = "sin rol"
+			}
+			ents = append(ents, ent(correo, "llave.rol", o.ID, l.Nombre+": "+v))
+		}
+		if c.Afuera != nil {
+			l.Afuera = *c.Afuera
+			v := "de la casa"
+			if l.Afuera {
+				v = "de afuera"
+			}
+			ents = append(ents, ent(correo, "llave.afuera", o.ID, l.Nombre+": "+v))
+		}
+		if c.Alcance != nil {
+			l.Alcance = append([]string(nil), *c.Alcance...)
+			v := strings.Join(l.Alcance, ",")
+			if v == "" {
+				v = "todas"
+			}
+			ents = append(ents, ent(correo, "llave.alcance", o.ID, l.Nombre+": "+v))
+		}
+		return ents, nil
+	})
 }
 
 // RevocarLlave la hace una titular de la oficina de la llave, o quien la creó mientras siga adentro.

@@ -721,7 +721,7 @@ func (h *hallAPI) llaves(w http.ResponseWriter, r *http.Request, a actor, id str
 		if !leer(w, r, &b) {
 			return
 		}
-		secreto, l, err := h.p.Edificio.CrearLlave(a.correo, id, b.Nombre, b.Vence, b.SoloLectura, b.Alcance)
+		secreto, l, err := h.p.Edificio.CrearLlave(a.correo, id, b.Nombre, edificio.OpcionesLlave{Vence: b.Vence, SoloLectura: b.SoloLectura, Alcance: b.Alcance})
 		if err != nil {
 			hallFallo(w, err)
 			return

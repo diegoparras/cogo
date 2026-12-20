@@ -29,7 +29,7 @@ func equipoDe(t *testing.T, e *Edificio) string {
 
 func crear(t *testing.T, e *Edificio, correo, id, nombre string) (string, Llave) {
 	t.Helper()
-	s, l, err := e.CrearLlave(correo, id, nombre, "", false, nil)
+	s, l, err := e.CrearLlave(correo, id, nombre, OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +55,10 @@ func TestLlaveEntraSoloASuOficina(t *testing.T) {
 		t.Fatal("un secreto distinto no entra")
 	}
 	// Quien no está adentro no crea llaves en esa oficina.
-	if _, _, err := e.CrearLlave("luis@x.com", "ana", "mia", "", false, nil); !errors.Is(err, ErrSinPermiso) {
+	if _, _, err := e.CrearLlave("luis@x.com", "ana", "mia", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrSinPermiso) {
 		t.Fatalf("esperaba ErrSinPermiso: %v", err)
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "no-existe", "x", "", false, nil); !errors.Is(err, ErrNoExiste) {
+	if _, _, err := e.CrearLlave("ana@x.com", "no-existe", "x", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrNoExiste) {
 		t.Fatalf("esperaba ErrNoExiste: %v", err)
 	}
 	// En el disco sólo está el hash, nunca el secreto.
@@ -84,22 +84,22 @@ func TestNombreRepetido(t *testing.T) {
 	persona(t, e, "ana@x.com")
 	persona(t, e, "luis@x.com")
 	_, l := crear(t, e, "ana@x.com", "ana", "agente")
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "agente", "", false, nil); !errors.Is(err, ErrNombreEnUso) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "agente", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrNombreEnUso) {
 		t.Fatalf("esperaba ErrNombreEnUso: %v", err)
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", " AGENTE ", "", false, nil); !errors.Is(err, ErrNombreEnUso) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", " AGENTE ", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrNombreEnUso) {
 		t.Fatalf("mayúsculas y espacios no cambian el nombre: %v", err)
 	}
 	if err := e.RevocarLlave("ana@x.com", l.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "agente", "", false, nil); !errors.Is(err, ErrNombreEnUso) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "agente", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrNombreEnUso) {
 		t.Fatalf("revocada igual ocupa el nombre: %v", err)
 	}
-	if _, _, err := e.CrearLlave("luis@x.com", "luis", "agente", "", false, nil); err != nil {
+	if _, _, err := e.CrearLlave("luis@x.com", "luis", "agente", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); err != nil {
 		t.Fatalf("en otra oficina se puede: %v", err)
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "  ", "", false, nil); !errors.Is(err, ErrNombreVacio) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "  ", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrNombreVacio) {
 		t.Fatalf("esperaba ErrNombreVacio: %v", err)
 	}
 }
@@ -129,11 +129,11 @@ func TestRevocarNoBorra(t *testing.T) {
 func TestVencida(t *testing.T) {
 	e, r, _ := nuevo(t)
 	persona(t, e, "ana@x.com")
-	s, _, err := e.CrearLlave("ana@x.com", "ana", "corta", "2026-12-03", false, nil)
+	s, _, err := e.CrearLlave("ana@x.com", "ana", "corta", OpcionesLlave{Vence: "2026-12-03", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "mala", "mañana", false, nil); !errors.Is(err, ErrVenceInvalido) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "mala", OpcionesLlave{Vence: "mañana", SoloLectura: false, Alcance: nil}); !errors.Is(err, ErrVenceInvalido) {
 		t.Fatalf("esperaba ErrVenceInvalido: %v", err)
 	}
 	r.pasan(dias(2)) // 3/12: el día del vencimiento todavía entra
@@ -172,7 +172,7 @@ func TestAlcance(t *testing.T) {
 	e, _, _ := nuevo(t)
 	persona(t, e, "ana@x.com")
 	e.HerramientasValidas([]string{"recall", "capture"})
-	_, l, err := e.CrearLlave("ana@x.com", "ana", "solo-recall", "", true, []string{"recall"})
+	_, l, err := e.CrearLlave("ana@x.com", "ana", "solo-recall", OpcionesLlave{Vence: "", SoloLectura: true, Alcance: []string{"recall"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestAlcance(t *testing.T) {
 	if !todas.Permite("recall") || !todas.Permite("capture") || !todas.Permite("lo-que-sea") {
 		t.Fatal("alcance vacío = todas")
 	}
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "mala", "", false, []string{"recall", "inventada"}); !errors.Is(err, ErrAlcanceInvalido) {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "mala", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: []string{"recall", "inventada"}}); !errors.Is(err, ErrAlcanceInvalido) {
 		t.Fatalf("esperaba ErrAlcanceInvalido: %v", err)
 	}
 	// Modificar lo que devolvió no cambia lo guardado.
@@ -313,7 +313,7 @@ func TestGuardadoFallidoDeshaceLaLlave(t *testing.T) {
 		return original(p, b, m)
 	}
 	defer func() { escribir = original }()
-	if _, _, err := e.CrearLlave("ana@x.com", "ana", "x", "", false, nil); err == nil {
+	if _, _, err := e.CrearLlave("ana@x.com", "ana", "x", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil}); err == nil {
 		t.Fatal("tendría que fallar")
 	}
 	if len(e.LlavesDe("ana")) != 0 {
@@ -353,7 +353,7 @@ func TestLlavesALaVez(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _, err := e.CrearLlave("ana@x.com", "ana", "x", "", false, nil)
+			_, _, err := e.CrearLlave("ana@x.com", "ana", "x", OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -373,5 +373,119 @@ func TestLlavesALaVez(t *testing.T) {
 	e2, err := Abrir(Opciones{Dir: dir, Admins: []string{"diego@x.com"}})
 	if err != nil || len(e2.LlavesDe("ana")) != 1 {
 		t.Fatalf("llaves.json tiene que leerse sano con una llave: %v %+v", err, e2.LlavesDe("ana"))
+	}
+}
+
+func TestLlavesViejasQuedanDeLaCasa(t *testing.T) {
+	dir := t.TempDir()
+	viejo := `[{"id":"lk_a","oficina":"ana","nombre":"vieja","creador":"ana@x.com","hash":"h","creada":"2026-12-01T10:00:00Z"}]`
+	if err := os.WriteFile(filepath.Join(dir, "llaves.json"), []byte(viejo), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Abrir(Opciones{Dir: dir, Admins: []string{"diego@x.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := e.LlavesDe("ana")
+	if len(ls) != 1 || ls[0].Rol != "" || ls[0].Afuera || ls[0].Programa != "" {
+		t.Fatalf("llave vieja: %+v", ls)
+	}
+}
+
+func TestCrearLlaveTitularEligeRolYAfuera(t *testing.T) {
+	e, _, _ := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, err := e.CrearLlave("ana@x.com", id, "sec", OpcionesLlave{Rol: RolSecretaria, Afuera: false})
+	if err != nil || l.Rol != RolSecretaria || l.Afuera {
+		t.Fatalf("titular: %+v %v", l, err)
+	}
+	_, l, err = e.CrearLlave("ana@x.com", id, "ext", OpcionesLlave{Rol: RolExperto, Afuera: true})
+	if err != nil || l.Rol != RolExperto || !l.Afuera {
+		t.Fatalf("titular: %+v %v", l, err)
+	}
+	if _, _, err := e.CrearLlave("ana@x.com", id, "mal", OpcionesLlave{Rol: "jefe"}); err == nil {
+		t.Fatal("un rol inventado no se acepta")
+	}
+}
+
+func TestCrearLlaveMiembroNaceSinRolYDeAfuera(t *testing.T) {
+	e, _, _ := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, err := e.CrearLlave("luis@x.com", id, "mia", OpcionesLlave{Rol: RolExperto, Afuera: false})
+	if err != nil || l.Rol != "" || !l.Afuera {
+		t.Fatalf("miembro: %+v %v", l, err)
+	}
+}
+
+func TestCambiarLlaveSoloTitulares(t *testing.T) {
+	e, _, _ := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, _ := e.CrearLlave("luis@x.com", id, "mia", OpcionesLlave{})
+	rol, no := RolExperto, false
+	if err := e.CambiarLlave("luis@x.com", id, l.ID, CambioLlave{Rol: &rol}); !errors.Is(err, ErrSinPermiso) {
+		t.Fatalf("miembro: %v", err)
+	}
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &rol, Afuera: &no}); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range e.LlavesDe(id) {
+		if x.ID == l.ID && (x.Rol != RolExperto || x.Afuera) {
+			t.Fatalf("no cambió: %+v", x)
+		}
+	}
+	if err := e.CambiarLlave("ana@x.com", id, "lk_nada", CambioLlave{Rol: &rol}); !errors.Is(err, ErrLlaveNoExiste) {
+		t.Fatalf("inexistente: %v", err)
+	}
+}
+
+func TestCambiarLlaveRolInvalido(t *testing.T) {
+	e, _, _ := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, _ := e.CrearLlave("ana@x.com", id, "k", OpcionesLlave{})
+	mal := "jefe"
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &mal}); err == nil {
+		t.Fatal("rol inválido tiene que dar error")
+	}
+	e.HerramientasValidas([]string{"recall"})
+	al := []string{"inventada"}
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Alcance: &al}); !errors.Is(err, ErrAlcanceInvalido) {
+		t.Fatalf("alcance: %v", err)
+	}
+	ok := []string{"recall"}
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Alcance: &ok}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCambiarLlaveQuedaEnLaAuditoria(t *testing.T) {
+	e, _, dir := nuevo(t)
+	id := equipoDe(t, e)
+	e.HerramientasValidas([]string{"recall"})
+	_, l, _ := e.CrearLlave("ana@x.com", id, "agente-x", OpcionesLlave{})
+	rol, no, al := RolExperto, false, []string{"recall"}
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &rol, Afuera: &no, Alcance: &al}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "auditoria.jsonl"))
+	for _, que := range []string{"llave.rol", "llave.afuera", "llave.alcance"} {
+		if !strings.Contains(string(b), que) {
+			t.Errorf("falta %s en la auditoría: %s", que, b)
+		}
+	}
+	if !strings.Contains(string(b), "agente-x") || !strings.Contains(string(b), "experto") {
+		t.Errorf("tiene que llevar el nombre y el valor: %s", b)
+	}
+}
+
+func TestCambiarLlaveRevocadaNo(t *testing.T) {
+	e, _, _ := nuevo(t)
+	id := equipoDe(t, e)
+	_, l, _ := e.CrearLlave("ana@x.com", id, "k", OpcionesLlave{})
+	if err := e.RevocarLlave("ana@x.com", l.ID); err != nil {
+		t.Fatal(err)
+	}
+	rol := RolExperto
+	if err := e.CambiarLlave("ana@x.com", id, l.ID, CambioLlave{Rol: &rol}); !errors.Is(err, ErrLlaveNoExiste) {
+		t.Fatalf("revocada: %v", err)
 	}
 }

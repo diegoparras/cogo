@@ -155,7 +155,7 @@ func nuevoEdificioReal(t *testing.T, opt edificio.OpcionesEncargado, personas ..
 			t.Fatal(err)
 		}
 		e.ofi[correo] = p.Oficina
-		secreto, _, err := ed.CrearLlave(correo, p.Oficina, "claude", "", false, nil)
+		secreto, _, err := ed.CrearLlave(correo, p.Oficina, "claude", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 		if err != nil {
 			t.Fatal(err)
 		}

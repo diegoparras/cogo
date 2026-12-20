@@ -243,7 +243,7 @@ func TestLlaveASuOficina(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", "", true, nil)
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", edificio.OpcionesLlave{Vence: "", SoloLectura: true, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestLlaveRevocada401(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, l, err := e.ed.CrearLlave("ana@x.com", casa, "claude", "", false, nil)
+	secreto, l, err := e.ed.CrearLlave("ana@x.com", casa, "claude", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestAlcanceRechaza(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "lector", "", false, []string{"recall"})
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "lector", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: []string{"recall"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestLlaveEnApi403(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", "", false, nil)
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestAlcanceNoSeSalteaConCuerpoArmado(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "lector", "", false, []string{"recall"})
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "lector", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: []string{"recall"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestAuditoriaNoGuardaNombresAjenos(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, _ := e.ed.CrearLlave("ana@x.com", casa, "lector", "", false, []string{"recall"})
+	secreto, _, _ := e.ed.CrearLlave("ana@x.com", casa, "lector", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: []string{"recall"}})
 	largo := strings.Repeat("A", 5000)
 	if c := e.pedido("POST", "/mcp", llamada(largo), "Authorization", "Bearer "+secreto).Code; c != http.StatusForbidden {
 		t.Fatalf("esperaba 403, dio %d", c)

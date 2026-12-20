@@ -133,7 +133,7 @@ func TestMiembroNoVeLlavesAjenasNiRevoca(t *testing.T) {
 	e.agregar(t, "bea@x.com")
 	e.agregar(t, "luis@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "bea@x.com")
-	_, deAna, err := e.ed.CrearLlave("ana@x.com", casa, "claude-ana", "", false, nil)
+	_, deAna, err := e.ed.CrearLlave("ana@x.com", casa, "claude-ana", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestLlaveNoEntraAlHall(t *testing.T) {
 	e := nuevoEdificio(t, edificio.OpcionesEncargado{})
 	e.agregar(t, "ana@x.com")
 	casa := e.compartida(t, "ana@x.com", "Casa", "")
-	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", "", false, nil)
+	secreto, _, err := e.ed.CrearLlave("ana@x.com", casa, "claude", edificio.OpcionesLlave{Vence: "", SoloLectura: false, Alcance: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
