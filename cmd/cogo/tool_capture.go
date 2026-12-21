@@ -13,6 +13,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// capturaOut es el structuredContent de capture: siempre un objeto. Sólo se manda en los dos finales normales
+// (guardada o rechazada por secreto); en un error no hay datos.
+type capturaOut struct {
+	Guardada bool   `json:"guardada"`
+	ID       string `json:"id,omitempty"`
+	Motivo   string `json:"motivo,omitempty"`
+}
+
 // registrarCapture registra el tool `capture`. Ver tools.go para lo que comparten.
 func registrarCapture(s *mcp.Server, d *deps) {
 	dir, scrubber, loadVault, contradictions := d.dir, d.scrubber, d.loadVault, d.contradictions
@@ -54,7 +62,7 @@ func registrarCapture(s *mcp.Server, d *deps) {
 		}
 		if resumen, hay := secretscan.Nota(note); hay {
 			return textResult("⛔ Not stored — possible secret(s) detected: " + resumen +
-				". A note is memory that other agents will read: clean the content first."), nil, nil
+				". A note is memory that other agents will read: clean the content first."), capturaOut{Guardada: false, Motivo: "secreto"}, nil
 		}
 		if err := scrub.Note(ctx, scrubber, note); err != nil {
 			return errResult(fmt.Errorf("scrub failed: %w", err)), nil, nil
@@ -92,6 +100,6 @@ func registrarCapture(s *mcp.Server, d *deps) {
 		}
 		_ = regenIndex(dir, vault)
 		_ = appendLog(dir, fmt.Sprintf("capture %s %s — %s", id, v.Color, v.Reason))
-		return textResult(fmt.Sprintf("captured %q as %s — %s", id, v.Color, v.Reason)), nil, nil
+		return textResult(fmt.Sprintf("captured %q as %s — %s", id, v.Color, v.Reason)), capturaOut{Guardada: true, ID: id}, nil
 	})
 }

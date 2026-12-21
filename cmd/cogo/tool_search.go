@@ -23,17 +23,19 @@ func registrarSearch(s *mcp.Server, d *deps) {
 		// Optional semantic ranking; on any failure it falls through to keyword.
 		if in.Query != "" {
 			if ep := embedProvider(dir); ep != nil && ep.EmbedAvailable() {
-				if out, ok := semanticSearch(ctx, dir, vault, contradictions(), in, ep); ok {
-					return textResult(out), nil, nil
+				if out, orden, ok := semanticSearch(ctx, dir, vault, contradictions(), in, ep); ok {
+					return textResult(out), resultadosDe(vault, orden), nil
 				}
 			}
 		}
 		hits := core.Search(vault, contradictions(), in.Query, in.Project, today(), in.Limit, in.IncludeArchived)
 		if len(hits) == 0 {
-			return textResult("no matching notes"), nil, nil
+			return textResult("no matching notes"), resultadosDe(vault, nil), nil
 		}
+		orden := make([]ordenado, 0, len(hits))
 		var b strings.Builder
 		for _, h := range hits {
+			orden = append(orden, ordenado{ID: h.ID, Color: h.Color.String()})
 			fmt.Fprintf(&b, "- %s `%s` — %s", h.Color, h.ID, h.Summary)
 			if h.State != "" {
 				fmt.Fprintf(&b, " [%s]", h.State)
@@ -46,6 +48,41 @@ func registrarSearch(s *mcp.Server, d *deps) {
 			}
 			b.WriteString("\n")
 		}
-		return textResult(b.String()), nil, nil
+		return textResult(b.String()), resultadosDe(vault, orden), nil
 	})
+}
+
+// ordenado es un acierto de la búsqueda: qué nota y de qué color, en el orden en que se lista.
+type ordenado struct{ ID, Color string }
+
+// resultadoNota y resultadosOut son el structuredContent de search: siempre un objeto con la lista (vacía, no null).
+// `texto` es el cuerpo entero de la nota, no el resumen de una línea del texto.
+type resultadoNota struct {
+	ID         string `json:"id"`
+	Proyecto   string `json:"proyecto"`
+	Tipo       string `json:"tipo"`
+	Texto      string `json:"texto"`
+	Autor      string `json:"autor,omitempty"`
+	Verificada string `json:"verificada"`
+	Color      string `json:"color"`
+}
+
+type resultadosOut struct {
+	Resultados []resultadoNota `json:"resultados"`
+}
+
+// resultadosDe arma los datos ordenados desde los aciertos, sea por palabras o por significado.
+func resultadosDe(vault map[string]*core.Note, orden []ordenado) resultadosOut {
+	out := resultadosOut{Resultados: []resultadoNota{}}
+	for _, o := range orden {
+		n := vault[o.ID]
+		if n == nil {
+			continue
+		}
+		out.Resultados = append(out.Resultados, resultadoNota{
+			ID: n.ID, Proyecto: n.Project, Tipo: n.Type, Texto: n.Body, Autor: n.Author,
+			Verificada: n.LastVerified.String(), Color: o.Color,
+		})
+	}
+	return out
 }

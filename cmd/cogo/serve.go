@@ -430,7 +430,7 @@ func embedProvider(dir string) *llm.OpenAICompatible {
 
 // semanticSearch ranks notes by meaning (embedding cosine). Returns (output,true)
 // on success; (_, false) to signal the caller to fall back to keyword search.
-func semanticSearch(ctx context.Context, dir string, vault map[string]*core.Note, cx map[string]bool, in searchIn, ep *llm.OpenAICompatible) (string, bool) {
+func semanticSearch(ctx context.Context, dir string, vault map[string]*core.Note, cx map[string]bool, in searchIn, ep *llm.OpenAICompatible) (string, []ordenado, bool) {
 	verdicts := core.EvaluateVault(vault, cx, today())
 	state := core.Lifecycle(vault)
 	var docs []embed.Doc
@@ -444,25 +444,27 @@ func semanticSearch(ctx context.Context, dir string, vault map[string]*core.Note
 		docs = append(docs, embed.Doc{ID: id, Text: core.Claim(n)})
 	}
 	if len(docs) == 0 {
-		return "", false
+		return "", nil, false
 	}
 	ids, err := embed.Rank(ctx, dir, docs, in.Query, ep)
 	if err != nil {
-		return "", false // any embed error → caller falls back to BM25
+		return "", nil, false // any embed error → caller falls back to BM25
 	}
 	if in.Limit > 0 && len(ids) > in.Limit {
 		ids = ids[:in.Limit]
 	}
+	orden := make([]ordenado, 0, len(ids))
 	var b strings.Builder
 	b.WriteString("🔎 semántico (por significado)\n")
 	for _, id := range ids {
+		orden = append(orden, ordenado{ID: id, Color: verdicts[id].Color.String()})
 		fmt.Fprintf(&b, "- %s `%s` — %s", verdicts[id].Color, id, clip(core.Claim(vault[id]), 100))
 		if st := state[id]; st != core.StateActive {
 			fmt.Fprintf(&b, " [%s]", st)
 		}
 		b.WriteString("\n")
 	}
-	return b.String(), true
+	return b.String(), orden, true
 }
 
 func clip(s string, n int) string {
