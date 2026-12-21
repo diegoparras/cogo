@@ -457,10 +457,14 @@ func semanticSearch(ctx context.Context, dir string, vault map[string]*core.Note
 	var b strings.Builder
 	b.WriteString("🔎 semántico (por significado)\n")
 	for _, id := range ids {
-		orden = append(orden, ordenado{ID: id, Color: verdicts[id].Color.String()})
-		fmt.Fprintf(&b, "- %s `%s` — %s", verdicts[id].Color, id, clip(core.Claim(vault[id]), 100))
+		estado := ""
 		if st := state[id]; st != core.StateActive {
-			fmt.Fprintf(&b, " [%s]", st)
+			estado = st
+		}
+		orden = append(orden, ordenado{ID: id, Color: verdicts[id].Color.String(), Estado: estado})
+		fmt.Fprintf(&b, "- %s `%s` — %s", verdicts[id].Color, id, clip(core.Claim(vault[id]), 100))
+		if estado != "" {
+			fmt.Fprintf(&b, " [%s]", estado)
 		}
 		b.WriteString("\n")
 	}
