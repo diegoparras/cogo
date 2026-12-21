@@ -755,8 +755,19 @@ function initTabs() {
     location.hash = state.view; // link compartible a la vista
     render();
   }));
+  reponerVuelta();
   applyHash();
   window.addEventListener("hashchange", applyHash);
+}
+
+// Si se abrió un enlace sin sesión, la portería guardó a dónde iba (ruta y fragmento) antes de mandar a entrar:
+// al volver se repone el fragmento, sólo si es la misma pantalla y el fragmento vino vacío.
+function reponerVuelta() {
+  let guardado = "";
+  try { guardado = sessionStorage.getItem("cogo.volver") || ""; sessionStorage.removeItem("cogo.volver"); } catch {}
+  const i = guardado.indexOf("#");
+  if (i < 0 || location.hash) return;
+  if (guardado.slice(0, i) === location.pathname) location.hash = guardado.slice(i);
 }
 
 // applyHash abre la vista (o el panel) que pide el fragmento de la URL, para que

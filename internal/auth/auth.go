@@ -144,6 +144,7 @@ func CallerCtx(ctx context.Context) string {
 type flow struct {
 	verifier string
 	nonce    string
+	volver   string // a dónde caer al volver de Lockatus; ya validado con RutaDeVuelta ("" = a la raíz)
 	exp      time.Time
 }
 
@@ -302,7 +303,8 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	state, verifier, nonce := randToken(), oauth2.GenerateVerifier(), randToken()
 	a.mu.Lock()
 	a.gcLocked()
-	a.flows[state] = flow{verifier: verifier, nonce: nonce, exp: time.Now().Add(10 * time.Minute)}
+	volver, _ := RutaDeVuelta(r.URL.Query().Get("volver"))
+	a.flows[state] = flow{verifier: verifier, nonce: nonce, volver: volver, exp: time.Now().Add(10 * time.Minute)}
 	a.mu.Unlock()
 	url := a.oauth2.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce))
 	http.Redirect(w, r, url, http.StatusFound)
@@ -339,18 +341,25 @@ func (a *Auth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	var c claims
 	_ = idToken.Claims(&c)
-	a.iniciar(w, r, c)
+	a.iniciarA(w, r, c, fl.volver)
 }
 
 // iniciar da la sesión a quien volvió de Lockatus, salvo que su correo no esté
 // permitido: entonces no hay sesión y se le dice por qué.
-func (a *Auth) iniciar(w http.ResponseWriter, r *http.Request, c claims) {
+func (a *Auth) iniciar(w http.ResponseWriter, r *http.Request, c claims) { a.iniciarA(w, r, c, "/") }
+
+// iniciarA es iniciar con a dónde llevar a la persona: sólo una ruta que pasa RutaDeVuelta; cualquier otra cosa, a la raíz.
+func (a *Auth) iniciarA(w http.ResponseWriter, r *http.Request, c claims, volver string) {
 	if a.permitido != nil && !a.permitido(c.Email) {
 		http.Error(w, "Esta cuenta no tiene acceso a este edificio.", http.StatusForbidden)
 		return
 	}
 	a.setSession(w, session{Email: c.Email, Name: c.Name, Role: c.Role, Exp: time.Now().Add(sessionTTL).UnixMilli()})
-	http.Redirect(w, r, "/", http.StatusFound)
+	destino, ok := RutaDeVuelta(volver)
+	if !ok {
+		destino = "/"
+	}
+	http.Redirect(w, r, destino, http.StatusFound)
 }
 
 // handleLogout clears the cookie and shows a "session closed" screen — it does

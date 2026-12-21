@@ -126,6 +126,12 @@ type edificioDePrueba struct {
 
 func nuevoEdificio(t *testing.T, opt edificio.OpcionesEncargado) *edificioDePrueba {
 	t.Helper()
+	return nuevoEdificioCon(t, opt, nil)
+}
+
+// nuevoEdificioCon es nuevoEdificio con un manejador de /auth/* (la entrada de mentira), o sin él si es nil.
+func nuevoEdificioCon(t *testing.T, opt edificio.OpcionesEncargado, entrada http.Handler) *edificioDePrueba {
+	t.Helper()
 	dir := t.TempDir()
 	carpetaRaiz := filepath.Join(t.TempDir(), "vault")
 	if err := os.MkdirAll(carpetaRaiz, 0o755); err != nil {
@@ -145,7 +151,7 @@ func nuevoEdificio(t *testing.T, opt edificio.OpcionesEncargado) *edificioDePrue
 	enc := edificio.NuevoEncargado(arr, opt)
 	t.Cleanup(enc.ApagarTodas)
 	p := nuevaPorteria(opcionesPorteria{
-		Edificio: ed, Encargado: enc, Raiz: raizTest,
+		Edificio: ed, Encargado: enc, Raiz: raizTest, Auth: entrada,
 		Persona: func(r *http.Request) (string, bool) {
 			c := r.Header.Get("X-Prueba-Persona")
 			return c, c != ""
@@ -745,4 +751,59 @@ func TestPorteriaCSRFEnEscrituraDePersonas(t *testing.T) {
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	vio(t, rec)
+}
+
+// El enlace /o/<id>/#encargos?id=N abierto desde un aviso, en un navegador sin sesión: en vez de un 401 pelado,
+// una página que recuerda a dónde iba (el fragmento no viaja al servidor) y manda a entrar.
+func TestEnlaceSinSesionMandaAEntrar(t *testing.T) {
+	e := nuevoEdificioCon(t, edificio.OpcionesEncargado{}, http.NotFoundHandler())
+	ana := e.agregar(t, "ana@x.com")
+	camino := "/o/" + ana + "/"
+
+	nav := e.pedido("GET", camino+"?z=1", "", "Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	cuerpo := nav.Body.String()
+	if nav.Code != http.StatusUnauthorized || !strings.Contains(nav.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("navegador sin sesión: %d %q", nav.Code, nav.Header().Get("Content-Type"))
+	}
+	for _, quiere := range []string{"sessionStorage", "location.hash", "/auth/login?volver="} {
+		if !strings.Contains(cuerpo, quiere) {
+			t.Errorf("la página no tiene %q: %s", quiere, cuerpo)
+		}
+	}
+	if nav.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("la página de entrada no se guarda en caché: %q", nav.Header().Get("Cache-Control"))
+	}
+	if e.arr.total() != 0 {
+		t.Error("sin sesión no se prende ninguna oficina")
+	}
+
+	// Lo que no es una navegación sigue con su 401 pelado.
+	for _, c := range [][]string{
+		{},                             // sin Accept
+		{"Accept", "application/json"}, // API
+		{"Accept", "*/*"},              // curl
+		{"Authorization", "Bearer lo-que-sea", "Accept", "text/html"}, // con credencial de máquina
+	} {
+		rec := e.pedido("GET", camino, "", c...)
+		if rec.Code != http.StatusUnauthorized || rec.Body.String() != "unauthorized\n" {
+			t.Errorf("%v: esperaba el 401 de siempre, dio %d %q", c, rec.Code, rec.Body.String())
+		}
+	}
+	// Un POST de navegador tampoco: sólo se redirige el que va a leer.
+	if rec := e.pedido("POST", camino+"api/notes", "{}", "Accept", "text/html"); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "sessionStorage") {
+		t.Errorf("POST sin sesión: %d %q", rec.Code, rec.Body.String())
+	}
+	// La API de la oficina, aunque el Accept diga html, sigue en 401 pelado.
+	if rec := e.pedido("GET", camino+"api/notes", "", "Accept", "text/html"); strings.Contains(rec.Body.String(), "sessionStorage") {
+		t.Errorf("la API no recibe la página de entrada: %q", rec.Body.String())
+	}
+}
+
+func TestEnlaceSinSesionSinEntradaNoHaceNada(t *testing.T) {
+	e := nuevoEdificio(t, edificio.OpcionesEncargado{}) // sin manejador de /auth: no hay a dónde mandar
+	ana := e.agregar(t, "ana@x.com")
+	rec := e.pedido("GET", "/o/"+ana+"/", "", "Accept", "text/html")
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != "unauthorized\n" {
+		t.Errorf("sin entrada configurada: %d %q", rec.Code, rec.Body.String())
+	}
 }

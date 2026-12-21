@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/edificio"
 )
 
@@ -26,13 +27,17 @@ func prepararLocal(ed *edificio.Edificio, enc *edificio.Encargado, rutas http.Ha
 	mux.HandleFunc("/auth/login", func(w http.ResponseWriter, r *http.Request) {
 		if c := edificio.Normalizar(r.URL.Query().Get("correo")); c != "" && ed.EsPersona(c) {
 			http.SetCookie(w, &http.Cookie{Name: galleta, Value: c, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-			http.Redirect(w, r, "/edificio/", http.StatusFound)
+			destino, ok := auth.RutaDeVuelta(r.URL.Query().Get("volver"))
+			if !ok {
+				destino = "/edificio/"
+			}
+			http.Redirect(w, r, destino, http.StatusFound)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>Entrada de prueba</title><h1>Entrada de prueba (sin Lockatus)</h1><ul>`)
 		for _, p := range ed.Personas() {
-			fmt.Fprintf(w, `<li><a href="/auth/login?correo=%s">%s</a></li>`, url.QueryEscape(p.Correo), html.EscapeString(p.Nombre+" ("+p.Correo+")"))
+			fmt.Fprintf(w, `<li><a href="/auth/login?correo=%s&volver=%s">%s</a></li>`, url.QueryEscape(p.Correo), url.QueryEscape(r.URL.Query().Get("volver")), html.EscapeString(p.Nombre+" ("+p.Correo+")"))
 		}
 		fmt.Fprint(w, `</ul>`)
 	})

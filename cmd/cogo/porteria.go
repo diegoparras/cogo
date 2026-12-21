@@ -161,6 +161,10 @@ func (p *porteria) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			correo, ok := p.personaVigente(r)
 			if !ok {
+				if p.esNavegacionSinSesion(r, resto, bearer) {
+					paginaDeEntrada(w, r)
+					return
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -450,4 +454,27 @@ func caminoSano(r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+// esNavegacionSinSesion dice si el pedido es una persona abriendo la pantalla de una oficina (un enlace de un aviso)
+// en un navegador sin sesión: un GET que pide HTML, a la raíz de la oficina, sin credencial de máquina y habiendo
+// por dónde entrar. A eso se le da la página de entrada; todo lo demás (la API, el MCP, curl) sigue con su 401 pelado.
+func (p *porteria) esNavegacionSinSesion(r *http.Request, resto, bearer string) bool {
+	return p.Auth != nil && r.Method == http.MethodGet && bearer == "" && (resto == "" || resto == "/") &&
+		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
+}
+
+// paginaDeEntrada recuerda a dónde iba la persona y la manda a entrar. El fragmento (#encargos?id=7) no viaja al
+// servidor, así que lo guarda el navegador (sessionStorage, que sobrevive a la ida y vuelta por Lockatus en la misma
+// pestaña) y el visor lo repone al volver; la ruta sí la lleva el login, que la valida antes de usarla.
+func paginaDeEntrada(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Entrá para seguir</title></head><body>
+<p>Tenés que entrar para ver esto. <a id="e" href="/auth/login">Entrar</a></p>
+<script>
+try { sessionStorage.setItem("cogo.volver", location.pathname + location.hash); } catch (e) {}
+location.replace("/auth/login?volver=" + encodeURIComponent(location.pathname + location.search));
+</script></body></html>`))
 }
