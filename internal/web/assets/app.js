@@ -772,12 +772,14 @@ const HASH_ALIASES = { pack: "agents" };
 function applyHash() {
   let h = (location.hash || "").replace(/^#/, "");
   if (!h) return;
-  // #encargos?agente=token:<nombre> (lo trae el hall con «Ver sus encargos»).
+  // #encargos?agente=token:<nombre> (lo trae el hall con «Ver sus encargos»)
+  // y #encargos?id=<número> (el enlace que devuelve la herramienta `encargo`).
+  let abrirId = 0;
   const iq = h.indexOf("?");
   if (iq >= 0) {
     const consulta = h.slice(iq + 1);
     h = h.slice(0, iq);
-    if (h === "encargos" && ENOFICINA) encLeerHash(consulta);
+    if (h === "encargos" && ENOFICINA) { encLeerHash(consulta); abrirId = ENC_ABRIR_ID; ENC_ABRIR_ID = 0; }
   }
   if (h === "encargos" && !ENOFICINA) return;
   if (HASH_ALIASES[h]) {
@@ -790,6 +792,7 @@ function applyHash() {
     state.view = h;
     $$(".tab").forEach(x => x.classList.toggle("active", x === tab));
     render();
+    if (abrirId) abrirEncargoSiExiste(abrirId);
     return;
   }
   const panel = HASH_PANELS[h];
@@ -4239,6 +4242,15 @@ function encLeerHash(consulta) {
   const q = new URLSearchParams(consulta || "");
   const ag = q.get("agente");
   if (ag && /^(token|user):[^\s]{1,200}$/.test(ag)) { ENC_VISTA.agente = ag; ENC_VISTA.offset = 0; }
+  // id: sólo un entero positivo; cualquier otra cosa se ignora y queda la lista.
+  const id = q.get("id");
+  ENC_ABRIR_ID = id && /^[1-9][0-9]{0,15}$/.test(id) ? Number(id) : 0;
+}
+let ENC_ABRIR_ID = 0;
+// Abre el encargo con la misma función que una fila; si no existe, queda la lista sin modal ni ruido.
+async function abrirEncargoSiExiste(id) {
+  const r = await encFetch("api/encargos/" + encodeURIComponent(id));
+  if (r.ok) abrirEncargo(id);
 }
 // ---------- fin de encargos ----------
 

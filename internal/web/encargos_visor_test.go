@@ -148,3 +148,15 @@ func TestEncargosDetallesDeLaPantalla(t *testing.T) {
 		t.Error("el texto viejo de la casilla sigue")
 	}
 }
+
+// #encargos?id=N: el visor lee el número (sólo un entero positivo), lo abre con la misma función que una fila y,
+// si el encargo no existe, no abre nada. No hay navegador en las pruebas: se chequea que el camino esté y que la
+// validación del número no deje pasar otra cosa.
+func TestVisorAbreEncargoPorId(t *testing.T) {
+	js := appJS(t)
+	for _, quiero := range []string{`q.get("id")`, `/^[1-9][0-9]{0,15}$/`, "abrirEncargoSiExiste", "if (r.ok) abrirEncargo(id);"} {
+		if !strings.Contains(js, quiero) {
+			t.Errorf("a app.js le falta %q", quiero)
+		}
+	}
+}

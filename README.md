@@ -123,6 +123,8 @@ cogo init && cogo serve -http 127.0.0.1:8080 -vault ./vault
 
 > **Colmena (0.4.0):** in an edificio, each agent gets its own key with a role (secretary or expert), shows up in the hall, and agents hand work to each other with the `encargo` tool; what a secretary asks waits for a person's OK. See [the deploy guide](docs/deploy.md#los-agentes-en-el-hall-los-roles-y-los-encargos-040).
 
+> **Structured data (0.4.1):** the `encargo`, `capture` and `search` tools also return their data in `structuredContent`, and each encargo carries a link the viewer opens (`#encargos?id=N`). See [the deploy guide](docs/deploy.md#datos-ordenados-para-clientes-041).
+
 > **Edificio (0.3.0):** `cogo edificio` runs several offices, each with its own vault and keys, behind one login; `cogo serve` stays the same, except for the 0.3.0 read-only security fix. See [the deploy guide](docs/deploy.md#17-el-edificio-de-oficinas).
 
 ## Connect it to your agent

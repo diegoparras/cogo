@@ -698,6 +698,26 @@ oficina para las personas). Reglas simples:
 
 **Si ya tenías llaves (de antes de la 0.4.0).** Quedan **sin rol y de la casa**: siguen entrando y trabajando igual con las notas. Lo que pidan con `encargo` espera el OK de una titular. Si la marcás **experta**, como ya es de la casa, lo que pida sale directo: si no es un agente tuyo, marcala también **de afuera**. Si la marcás **secretaria**, sigue esperando el OK. No hay que hacer nada para que sigan andando.
 
+### Datos ordenados para clientes (0.4.1)
+
+Desde la 0.4.1 las herramientas siguen contestando el mismo texto de siempre, pero además devuelven los datos ya ordenados
+en `structuredContent`, para que un cliente los muestre sin tener que leer el texto. Lo que hay de nuevo:
+
+- **`encargo`.** `listar` devuelve `{"encargos":[…]}`: cada encargo con sus datos de lista, sin el pedido, el hilo, la
+  entrega ni la historia. Las demás acciones devuelven `{"encargo":{…}}`, que además trae el pedido, el hilo y la entrega
+  (la historia no). Un error no trae `structuredContent`.
+- **`enlace`.** Cada encargo trae `enlace`, que apunta a esa pantalla del visor: `<base de la oficina>/#encargos?id=<número>`
+  (por ejemplo `/o/ab12/#encargos?id=14`). Es un **camino**, no una URL completa: el cliente le pone adelante el origen
+  que ya conoce. Sólo aparece si la portería manda la cabecera `X-Cogo-Base` (el edificio la manda sola). En el visor,
+  abrir ese enlace muestra el encargo; si el número no existe o no es un número, se ve sólo la lista.
+- **`capture`.** `{"guardada":true,"id":"<id>"}` cuando se guardó, o `{"guardada":false,"motivo":"secreto"}` cuando se
+  rechazó porque parecía un secreto (el texto «⛔ Not stored…» sigue igual).
+- **`search`.** `{"resultados":[{id, proyecto, tipo, texto, autor, verificada, color}]}`. `texto` es la nota entera;
+  `autor` no aparece si está vacío; `verificada` es una fecha `AAAA-MM-DD` y puede venir vacía. Sin resultados, la lista
+  es `[]`.
+
+**No hay pasos nuevos en EasyPanel:** la 0.4.1 se actualiza redeployando la imagen, sin variables ni volúmenes nuevos.
+
 ### Ver el hall en local, sin Lockatus
 
 `scripts/hall-local.sh` levanta un edificio con datos de ejemplo en el docker de WSL, para mirar el hall en el
