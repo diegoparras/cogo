@@ -23,9 +23,13 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	args := os.Args[2:]
-	var err error
-	switch os.Args[1] {
+	argv, err := modoDeArranque(os.Args[1:], os.Getenv("COGO_MODO"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cogo:", err)
+		os.Exit(2)
+	}
+	args := argv[1:]
+	switch argv[0] {
 	case "init":
 		err = cmdInit(args)
 	case "add":
@@ -74,7 +78,7 @@ func main() {
 		usage()
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "cogo: unknown command %q\n\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "cogo: unknown command %q\n\n", argv[0])
 		usage()
 		os.Exit(2)
 	}

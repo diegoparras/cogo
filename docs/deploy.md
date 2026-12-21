@@ -509,8 +509,12 @@ cogo edificio --http :8080
 - Hace falta entrar con Lockatus (`AUTH_MODE=federado` y `LOCKATUS_*`), con `COGO_MCP_TOKEN`, o con las dos. Con
   `COGO_ADMINS` vacía no arranca y te lo dice. Ojo: arrancando sólo con `COGO_MCP_TOKEN` nadie puede entrar al hall
   (las personas entran con Lockatus); sólo los agentes con la llave raíz o con llaves.
-- **En EasyPanel** cambiá el comando de la app a `edificio --http :8080` (la imagen ya arranca con `/cogo`, no lo
-  repitas). Es el mismo servicio de siempre: mismo `/vault`, y se suma el volumen `/edificio`.
+- **En EasyPanel no toques el comando: dejalo vacío** y agregá `COGO_MODO=edificio` en el entorno. EasyPanel corre
+  el comando a través de una consola (`sh`) que la imagen no trae, así que cualquier comando hace que el contenedor ni
+  arranque, sin dejar registros. Con `COGO_MODO=edificio`, el `serve -http :8080` con que arranca la imagen pasa a ser
+  `edificio -http :8080`. Es el mismo servicio de siempre: mismo `/vault`, y se suma el volumen `/edificio`.
+- `COGO_MODO` acepta `edificio` o `serve` (o vacía, que es `serve`). Cualquier otro valor frena el arranque con un
+  error, para que una letra mal puesta no deje corriendo el modo de antes.
 
 ### El volumen `/edificio`
 
@@ -546,6 +550,7 @@ Respaldá `/edificio` igual que `/vault`.
 | Variable | Default | Qué hace |
 |---|---|---|
 | `COGO_ADMINS` | — (obligatoria) | los correos, separados por coma, de quienes administran el edificio. |
+| `COGO_MODO` | — (`serve`) | `edificio` hace que la imagen, que arranca con `serve -http :8080`, arranque el edificio con las mismas opciones. Sirve donde el comando no se puede cambiar (EasyPanel). Otro valor que no sea `edificio` ni `serve` frena el arranque. |
 | `COGO_DUENO_DEL_VAULT` | el primer correo de `COGO_ADMINS` | de quién es el `/vault` de hoy. Hace falta sólo si hay más de un administrador y el vault no es del primero. Tiene que ser uno de `COGO_ADMINS`. |
 | `COGO_EDIFICIO_MAX_PRENDIDAS` | `20` | cuántas oficinas pueden estar prendidas a la vez. Al llegar al tope se apaga la que lleva más tiempo quieta (nunca una «siempre prendida»); si todas están trabajando, el pedido recibe 503 con `Retry-After: 5`. |
 | `COGO_VAULT` | `/vault` | de dónde sale el vault de hoy para la migración. Sin la marca `migrado.json`, tiene que ser una carpeta que existe y tiene `.cogo/`; si no, `cogo edificio` no arranca (ver abajo). En Docker ya viene puesta. **`COGO_VAULT=ninguno`** es el permiso para una instalación nueva, sin vault de hoy: no migra nada y escribe la marca. |
@@ -573,8 +578,8 @@ La primera vez que `cogo edificio` arranca y no encuentra la marca `migrado.json
 4. anota todo en la auditoría de la portería y, al final, escribe `migrado.json`. Las llaves de `tokens.json` sin hash
    se saltean con un aviso en el log.
 
-> **Antes del primer arranque, confirmá que `/vault` es el volumen de siempre** (el mismo servicio: sólo cambia el
-> comando y se suma `/edificio`). La imagen declara `COGO_VAULT=/vault` y `VOLUME ["/vault"]`, así que `/vault` existe
+> **Antes del primer arranque, confirmá que `/vault` es el volumen de siempre** (el mismo servicio: sólo se suma
+> `COGO_MODO=edificio` y el volumen `/edificio`). La imagen declara `COGO_VAULT=/vault` y `VOLUME ["/vault"]`, así que `/vault` existe
 > siempre: si no está montado el volumen real, Docker pone uno anónimo y vacío. **Eso ya no pasa de largo:** sin la
 > marca `migrado.json`, `cogo edificio` sólo migra una carpeta que existe **y tiene `.cogo/`** (el vault de
 > producción tiene `.cogo/tokens.json`, así que no lo frena); un `/vault` vacío, o que no existe, es un error y no se
@@ -638,7 +643,8 @@ cosas pero no la oficina del vault de hoy») y no hay que tocarlo a mano: guard�
 
 ### Cómo volver atrás
 
-Cambiá el comando de vuelta a `serve --http :8080` con el **mismo volumen `/vault`**. Ahí está todo como estaba: las
+Sacá `COGO_MODO=edificio` del entorno (o poné `COGO_MODO=serve`) y volvé a deployar, con el **mismo volumen
+`/vault`**. Si arrancaste con el comando `cogo edificio`, cambialo de vuelta a `cogo serve --http :8080`. Ahí está todo como estaba: las
 notas y el `tokens.json` de siempre. Lo que se pierde son las llaves creadas en el edificio después del cambio (las
 migradas siguen en `tokens.json`) y, si no montás `/edificio`, las oficinas nuevas.
 
