@@ -154,7 +154,7 @@ func TestEncargosDetallesDeLaPantalla(t *testing.T) {
 // validación del número no deje pasar otra cosa.
 func TestVisorAbreEncargoPorId(t *testing.T) {
 	js := appJS(t)
-	for _, quiero := range []string{`q.get("id")`, `/^[1-9][0-9]{0,15}$/`, "abrirEncargoSiExiste", "if (r.ok) abrirEncargo(id);"} {
+	for _, quiero := range []string{`q.get("id")`, `/^[1-9][0-9]{0,15}$/`, "ENC_ABRIR_ID", "datos.encargos.some(e => e.id === abrir)"} {
 		if !strings.Contains(js, quiero) {
 			t.Errorf("a app.js le falta %q", quiero)
 		}

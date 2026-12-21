@@ -774,12 +774,11 @@ function applyHash() {
   if (!h) return;
   // #encargos?agente=token:<nombre> (lo trae el hall con «Ver sus encargos»)
   // y #encargos?id=<número> (el enlace que devuelve la herramienta `encargo`).
-  let abrirId = 0;
   const iq = h.indexOf("?");
   if (iq >= 0) {
     const consulta = h.slice(iq + 1);
     h = h.slice(0, iq);
-    if (h === "encargos" && ENOFICINA) { encLeerHash(consulta); abrirId = ENC_ABRIR_ID; ENC_ABRIR_ID = 0; }
+    if (h === "encargos" && ENOFICINA) encLeerHash(consulta);
   }
   if (h === "encargos" && !ENOFICINA) return;
   if (HASH_ALIASES[h]) {
@@ -792,7 +791,6 @@ function applyHash() {
     state.view = h;
     $$(".tab").forEach(x => x.classList.toggle("active", x === tab));
     render();
-    if (abrirId) abrirEncargoSiExiste(abrirId);
     return;
   }
   const panel = HASH_PANELS[h];
@@ -3989,6 +3987,11 @@ async function renderEncargos(main) {
   ENC_RECARGAR = cargar;
   await encCargarAgentes();
   await cargar();
+  // #encargos?id=N: con la lista y quién soy ya cargados (así el modal trae sus botones), se abre con la misma
+  // función que una fila; si el número no está en la lista, queda sólo la lista, sin pedido de más ni error de consola.
+  const abrir = ENC_ABRIR_ID;
+  ENC_ABRIR_ID = 0;
+  if (abrir && datos.encargos.some(e => e.id === abrir)) abrirEncargo(abrir);
 }
 let ENC_RECARGAR = null;
 
@@ -4247,11 +4250,6 @@ function encLeerHash(consulta) {
   ENC_ABRIR_ID = id && /^[1-9][0-9]{0,15}$/.test(id) ? Number(id) : 0;
 }
 let ENC_ABRIR_ID = 0;
-// Abre el encargo con la misma función que una fila; si no existe, queda la lista sin modal ni ruido.
-async function abrirEncargoSiExiste(id) {
-  const r = await encFetch("api/encargos/" + encodeURIComponent(id));
-  if (r.ok) abrirEncargo(id);
-}
 // ---------- fin de encargos ----------
 
 // ---------- boot ----------
