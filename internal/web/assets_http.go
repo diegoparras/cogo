@@ -36,9 +36,6 @@ func politicaDelVisor(html string) string {
 		"connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
 }
 
-// idOficina es la regla de los ids de oficina del edificio.
-var idOficina = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,39}$`)
-
 // baseDelPedido es el valor del <base href> para este pedido: "/" a secas, o
 // "/o/<id>/" cuando la portería dice (HdrBase) que el visor cuelga de una
 // oficina (sólo se le cree si el pedido llegó por la portería). Lo que no cumple la regla no se inserta: cae a "/".
@@ -47,7 +44,7 @@ func baseDelPedido(r *http.Request) string {
 		return "/" // fuera de la portería el encabezado lo escribe cualquiera: no se le cree
 	}
 	b := r.Header.Get(auth.HdrBase)
-	if id, ok := strings.CutPrefix(b, "/o/"); ok && idOficina.MatchString(id) {
+	if auth.BaseDeOficina(b) {
 		return b + "/"
 	}
 	return "/"
