@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/diegoparras/cogo/internal/auth"
 	"github.com/diegoparras/cogo/internal/encargo"
@@ -95,61 +94,6 @@ func leerEncargos(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-type mensajeJSON struct {
-	Autor  string    `json:"autor"`
-	Texto  string    `json:"texto"`
-	Cuando time.Time `json:"cuando"`
-}
-
-type eventoJSON struct {
-	Tipo   string    `json:"tipo"`
-	Quien  string    `json:"quien"`
-	Texto  string    `json:"texto,omitempty"`
-	Cuando time.Time `json:"cuando"`
-}
-
-type encargoJSON struct {
-	ID         int              `json:"id"`
-	Titulo     string           `json:"titulo"`
-	Pedido     string           `json:"pedido,omitempty"`
-	Proyecto   string           `json:"proyecto"`
-	De         string           `json:"de"`
-	Para       string           `json:"para"`
-	Dueno      string           `json:"dueno"`
-	DuenoDesde *time.Time       `json:"dueno_desde,omitempty"`
-	Padre      int              `json:"padre"`
-	Vueltas    int              `json:"vueltas"`
-	Estado     string           `json:"estado"`
-	Creado     time.Time        `json:"creado"`
-	Novedad    time.Time        `json:"novedad"`
-	Hilo       []mensajeJSON    `json:"hilo,omitempty"`
-	Entrega    *encargo.Entrega `json:"entrega,omitempty"`
-	Historia   []eventoJSON     `json:"historia,omitempty"`
-}
-
-// aJSON arma lo que ve la persona. En la lista (`entero` false) van sólo los datos de la fila.
-func aJSON(e encargo.Encargo, entero bool) encargoJSON {
-	o := encargoJSON{ID: e.ID, Titulo: e.Titulo, Proyecto: e.Proyecto, De: e.De, Para: e.Para, Dueno: e.Dueno,
-		Padre: e.Padre, Vueltas: e.Vueltas, Estado: e.Estado, Creado: e.Creado, Novedad: e.Novedad}
-	if !e.DuenoDesde.IsZero() {
-		t := e.DuenoDesde
-		o.DuenoDesde = &t
-	}
-	if entero {
-		o.Pedido = e.Pedido
-		o.Entrega = e.Entrega
-		o.Hilo = make([]mensajeJSON, 0, len(e.Hilo))
-		for _, m := range e.Hilo {
-			o.Hilo = append(o.Hilo, mensajeJSON{Autor: m.Autor, Texto: m.Texto, Cuando: m.Cuando})
-		}
-		o.Historia = make([]eventoJSON, 0, len(e.Historia))
-		for _, ev := range e.Historia {
-			o.Historia = append(o.Historia, eventoJSON{Tipo: ev.Tipo, Quien: ev.Quien, Texto: ev.Texto, Cuando: ev.Cuando})
-		}
-	}
-	return o
-}
-
 // handleEncargos atiende /api/encargos y /api/encargos/<id>[/<acción>].
 func (s *Server) handleEncargos(w http.ResponseWriter, r *http.Request) {
 	yo, ok := quienEncargos(w, r)
@@ -190,7 +134,7 @@ func (s *Server) handleEncargos(w http.ResponseWriter, r *http.Request) {
 			errorEncargos(w, cod, msg)
 			return
 		}
-		writeJSON(w, aJSON(e, true))
+		writeJSON(w, encargo.AVista(e, true))
 		return
 	}
 	s.accionEncargo(w, r, libro, yo, id, partes[1])
@@ -252,7 +196,7 @@ func (s *Server) accionEncargo(w http.ResponseWriter, r *http.Request, l *encarg
 		errorEncargos(w, cod, msg)
 		return
 	}
-	writeJSON(w, aJSON(e, true))
+	writeJSON(w, encargo.AVista(e, true))
 }
 
 func (s *Server) crearEncargo(w http.ResponseWriter, r *http.Request, l *encargo.Libro, yo encargo.Actor) {
@@ -277,7 +221,7 @@ func (s *Server) crearEncargo(w http.ResponseWriter, r *http.Request, l *encargo
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(aJSON(e, true))
+	_ = json.NewEncoder(w).Encode(encargo.AVista(e, true))
 }
 
 var estadosDeEncargo = []string{encargo.EsperaOK, encargo.Pedido, encargo.EnCurso, encargo.Entregado, encargo.Hecho, encargo.Cancelado}
@@ -315,11 +259,11 @@ func (s *Server) listarEncargos(w http.ResponseWriter, r *http.Request, l *encar
 	for _, est := range estadosDeEncargo {
 		cuentas[est] = 0
 	}
-	out := make([]encargoJSON, 0, len(todos))
+	out := make([]encargo.Vista, 0, len(todos))
 	for _, e := range todos {
 		cuentas[e.Estado]++
 		if estado == "" || e.Estado == estado {
-			out = append(out, aJSON(e, false))
+			out = append(out, encargo.AVista(e, false))
 		}
 	}
 	writeJSON(w, map[string]any{"encargos": out, "cuentas": cuentas})

@@ -45,6 +45,7 @@ type quienEs struct {
 	afuera      bool
 	soloLectura bool
 	titular     bool
+	base        string // X-Cogo-Base: de dónde cuelga el visor ("/o/ab12"); vacío, sin encabezado
 }
 
 func (o *oficinaDeEncargos) llamar(q quienEs, herramienta string, args map[string]any) (texto string, esError bool) {
@@ -58,6 +59,22 @@ func (o *oficinaDeEncargos) llamar(q quienEs, herramienta string, args map[strin
 
 func (o *oficinaDeEncargos) cuerpo(q quienEs, msg string) (string, bool) {
 	o.t.Helper()
+	txt, _, esErr := o.cuerpoCon(q, msg)
+	return txt, esErr
+}
+
+// llamarDatos es `llamar` pero también devuelve el structuredContent crudo (nil si la respuesta no trae).
+func (o *oficinaDeEncargos) llamarDatos(q quienEs, herramienta string, args map[string]any) (string, json.RawMessage, bool) {
+	o.t.Helper()
+	msg, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": herramienta, "arguments": args},
+	})
+	return o.cuerpoCon(q, string(msg))
+}
+
+func (o *oficinaDeEncargos) cuerpoCon(q quienEs, msg string) (string, json.RawMessage, bool) {
+	o.t.Helper()
 	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(msg))
 	req.Header.Set(auth.HdrSecreto, secretoDetras)
 	req.Header.Set(auth.HdrQuien, q.quien)
@@ -65,13 +82,16 @@ func (o *oficinaDeEncargos) cuerpo(q quienEs, msg string) (string, bool) {
 	req.Header.Set(auth.HdrAfuera, boolTexto(q.afuera))
 	req.Header.Set(auth.HdrSoloLectura, boolTexto(q.soloLectura))
 	req.Header.Set(auth.HdrTitular, boolTexto(q.titular))
+	if q.base != "" {
+		req.Header.Set(auth.HdrBase, q.base)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Mcp-Protocol-Version", "2025-11-25")
 	rec := httptest.NewRecorder()
 	o.h.ServeHTTP(rec, req)
 	if rec.Code == http.StatusForbidden {
-		return "FORBIDDEN: " + rec.Body.String(), true
+		return "FORBIDDEN: " + rec.Body.String(), nil, true
 	}
 	if rec.Code != http.StatusOK {
 		o.t.Fatalf("esperaba 200, dio %d: %s", rec.Code, rec.Body.String())
@@ -88,7 +108,8 @@ func (o *oficinaDeEncargos) cuerpo(q quienEs, msg string) (string, bool) {
 			Content []struct {
 				Text string `json:"text"`
 			} `json:"content"`
-			IsError bool `json:"isError"`
+			IsError           bool            `json:"isError"`
+			StructuredContent json.RawMessage `json:"structuredContent"`
 		} `json:"result"`
 		Error *struct{ Message string } `json:"error"`
 	}
@@ -96,13 +117,13 @@ func (o *oficinaDeEncargos) cuerpo(q quienEs, msg string) (string, bool) {
 		o.t.Fatalf("respuesta ilegible: %v: %s", err, rec.Body.String())
 	}
 	if out.Error != nil {
-		return "RPC: " + out.Error.Message, true
+		return "RPC: " + out.Error.Message, nil, true
 	}
 	var b strings.Builder
 	for _, c := range out.Result.Content {
 		b.WriteString(c.Text)
 	}
-	return b.String(), out.Result.IsError
+	return b.String(), out.Result.StructuredContent, out.Result.IsError
 }
 
 var (
@@ -549,5 +570,101 @@ func TestEncargoAutoriaEnLosAvisosYLaEntrega(t *testing.T) {
 	o.ok(beto, map[string]any{"accion": "entregar", "id": 1, "resultado": "all good"})
 	if ver := o.ok(ana, map[string]any{"accion": "ver", "id": 1}); !strings.Contains(ver, "Delivered by token:beto.") {
 		t.Errorf("la entrega dice quién la hizo:\n%s", ver)
+	}
+}
+
+// Contrato con los clientes: `encargo` devuelve, además del texto de siempre, los datos ordenados.
+func TestEncargoDatosOrdenados(t *testing.T) {
+	o := nuevaOficinaDeEncargos(t)
+	secreBase := quienEs{quien: "token:secre", rol: "secretaria", afuera: true, base: "/o/ab12"}
+	txt, datos, esErr := o.llamarDatos(secreBase, "encargo", map[string]any{"accion": "crear", "titulo": "Fix it", "pedido": "It drops rows.", "para": "cualquiera"})
+	if esErr {
+		t.Fatalf("crear: %s", txt)
+	}
+	var cr struct {
+		Encargo map[string]any `json:"encargo"`
+	}
+	if err := json.Unmarshal(datos, &cr); err != nil || cr.Encargo == nil {
+		t.Fatalf("crear tiene que traer {\"encargo\": {...}}: %s %v", datos, err)
+	}
+	if cr.Encargo["id"] != float64(1) || cr.Encargo["estado"] != "espera_ok" || cr.Encargo["enlace"] != "/o/ab12/#encargos?id=1" {
+		t.Errorf("encargo de crear: %v", cr.Encargo)
+	}
+	if cr.Encargo["pedido"] != "It drops rows." {
+		t.Errorf("la vista entera lleva el pedido: %v", cr.Encargo)
+	}
+	if _, hay := cr.Encargo["historia"]; hay {
+		t.Errorf("sin historia: %v", cr.Encargo)
+	}
+	// El texto es el de siempre.
+	e, err := encargo.Compartido(o.dir, nil).Ver(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quiero := mostrarEncargo(e, encargo.Actor{ID: "token:secre", Rol: "secretaria", Afuera: true}, "crear"); txt != quiero {
+		t.Errorf("el texto de crear cambió:\n%s\n---\n%s", txt, quiero)
+	}
+
+	// listar: {"encargos": [...]} sin pedido, con enlace; texto idéntico.
+	lector := quienEs{quien: "token:ana", rol: "experto", base: "/o/ab12"}
+	txt, datos, esErr = o.llamarDatos(lector, "encargo", map[string]any{"accion": "listar", "que": "abiertos"})
+	if esErr {
+		t.Fatalf("listar: %s", txt)
+	}
+	var li struct {
+		Encargos []map[string]any `json:"encargos"`
+	}
+	if err := json.Unmarshal(datos, &li); err != nil || len(li.Encargos) != 1 {
+		t.Fatalf("listar tiene que traer {\"encargos\": [uno]}: %s %v", datos, err)
+	}
+	fila := li.Encargos[0]
+	if _, hay := fila["pedido"]; hay || fila["id"] != float64(1) || fila["enlace"] != "/o/ab12/#encargos?id=1" {
+		t.Errorf("fila de listar: %v", fila)
+	}
+	yo := encargo.Actor{ID: "token:ana", Rol: "experto"}
+	lista, err := encargo.Compartido(o.dir, nil).Listar(encargo.Filtro{Para: yo, Que: "abiertos"})
+	if err != nil || len(lista) != 1 {
+		t.Fatal(err, lista)
+	}
+	if quiero, _ := listarEncargos(encargo.Compartido(o.dir, nil), yo, "abiertos"); txt != quiero {
+		t.Errorf("el texto de listar cambió:\n%s\n---\n%s", txt, quiero)
+	}
+
+	// Una lista vacía sigue siendo un objeto con una lista (no null).
+	_, datos, _ = o.llamarDatos(quienEs{quien: "token:ana", rol: "experto"}, "encargo", map[string]any{"accion": "listar", "que": "mios"})
+	if !strings.Contains(string(datos), `"encargos":[]`) {
+		t.Errorf("lista vacía: %s", datos)
+	}
+
+	// Una acción que cambia: tomar (tras el OK de una persona).
+	if _, err := encargo.Compartido(o.dir, nil).Aprobar(encargo.Actor{ID: "user:diego@x.com", Persona: true, Titular: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	_, datos, esErr = o.llamarDatos(quienEs{quien: "token:beto", rol: "experto", base: "/o/ab12"}, "encargo", map[string]any{"accion": "tomar", "id": 1})
+	if esErr || !strings.Contains(string(datos), `"estado":"en_curso"`) || !strings.Contains(string(datos), `"enlace":"/o/ab12/#encargos?id=1"`) {
+		t.Errorf("tomar: %v %s", esErr, datos)
+	}
+}
+
+func TestEncargoSinBaseSinEnlace(t *testing.T) {
+	o := nuevaOficinaDeEncargos(t)
+	_, datos, esErr := o.llamarDatos(ana, "encargo", map[string]any{"accion": "crear", "titulo": "Fix", "pedido": "p", "para": "cualquiera"})
+	if esErr || !strings.Contains(string(datos), `"encargo"`) || strings.Contains(string(datos), "enlace") {
+		t.Errorf("sin X-Cogo-Base no hay enlace: %v %s", esErr, datos)
+	}
+	_, datos, _ = o.llamarDatos(ana, "encargo", map[string]any{"accion": "listar", "que": "abiertos"})
+	if strings.Contains(string(datos), "enlace") {
+		t.Errorf("la lista tampoco: %s", datos)
+	}
+}
+
+func TestEncargoErrorSinDatos(t *testing.T) {
+	o := nuevaOficinaDeEncargos(t)
+	txt, datos, esErr := o.llamarDatos(beto, "encargo", map[string]any{"accion": "tomar", "id": 99})
+	if !esErr || !strings.Contains(txt, "does not exist") {
+		t.Fatalf("tomar un id inexistente es un error con su texto: %v %s", esErr, txt)
+	}
+	if datos != nil && string(datos) != "null" {
+		t.Errorf("un error no trae datos: %s", datos)
 	}
 }
