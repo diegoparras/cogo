@@ -20,6 +20,10 @@ func TestModoDeArranque(t *testing.T) {
 		{"modo edificio no toca otros comandos", []string{"health"}, "edificio", []string{"health"}, false},
 		{"modo desconocido falla", []string{"serve", "-http", ":8080"}, "edifisio", nil, true},
 		{"sin comando no toca nada", []string{}, "edificio", []string{}, false},
+		{"modo edificio no toca una oficina", []string{"serve", "--detras-de-porteria", "--http", "127.0.0.1:0"}, "edificio",
+			[]string{"serve", "--detras-de-porteria", "--http", "127.0.0.1:0"}, false},
+		{"modo edificio no toca una oficina con un guion", []string{"serve", "-detras-de-porteria"}, "edificio",
+			[]string{"serve", "-detras-de-porteria"}, false},
 	}
 	for _, c := range casos {
 		t.Run(c.nombre, func(t *testing.T) {

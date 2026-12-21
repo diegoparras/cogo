@@ -524,14 +524,16 @@ func TestAmbientePermitido(t *testing.T) {
 
 	heredera := Ambiente(Oficina{ID: "diego", Carpeta: "/edificio/diego", HeredaEntorno: true}, append(entorno,
 		"AUTH_MODE=a", "SECRET_KEY=s", "COOKIE_SECURE=1", "COGO_TRUSTED_PROXIES=p", "COGO_ALLOW_INSECURE=1",
-		"COGO_ADMINS=x@y", "COGO_EDIFICIO_DIR=/e", "COGO_EDIFICIO_MAX_PRENDIDAS=3", "LOCKATUS_CLIENT=c", "OTRA=ok"))
+		"COGO_ADMINS=x@y", "COGO_EDIFICIO_DIR=/e", "COGO_EDIFICIO_MAX_PRENDIDAS=3", "LOCKATUS_CLIENT=c", "OTRA=ok",
+		"COGO_MODO=edificio"))
 	for _, k := range []string{"COGO_JEV_API_KEY", "COGO_GITHUB_TOKEN", "COGO_LLM_API_KEY", "OTRA"} {
 		if !tiene(heredera, k) {
 			t.Errorf("la que hereda tendría que tener %s", k)
 		}
 	}
 	for _, k := range []string{"COGO_MCP_TOKEN", "LOCKATUS_ISSUER", "LOCKATUS_CLIENT", "AUTH_MODE", "SECRET_KEY", "COOKIE_SECURE",
-		"COGO_TRUSTED_PROXIES", "COGO_ALLOW_INSECURE", "COGO_ADMINS", "COGO_EDIFICIO_DIR", "COGO_EDIFICIO_MAX_PRENDIDAS", "COGO_PORTERIA_SECRETO"} {
+		"COGO_TRUSTED_PROXIES", "COGO_ALLOW_INSECURE", "COGO_ADMINS", "COGO_EDIFICIO_DIR", "COGO_EDIFICIO_MAX_PRENDIDAS", "COGO_PORTERIA_SECRETO",
+		"COGO_MODO"} {
 		if tiene(heredera, k) {
 			t.Errorf("la que hereda no tendría que tener %s", k)
 		}

@@ -9,10 +9,11 @@ var permitidas = map[string]bool{
 }
 
 // vedadasAlHeredar son las del login y del edificio: ni siquiera la oficina que hereda el entorno las recibe.
+// COGO_MODO es del edificio: si la oficina la heredara, su `cogo serve` arrancaría otro edificio.
 var vedadasAlHeredar = map[string]bool{
 	"COGO_MCP_TOKEN": true, "AUTH_MODE": true, "SECRET_KEY": true, "COOKIE_SECURE": true,
 	"COGO_TRUSTED_PROXIES": true, "COGO_ALLOW_INSECURE": true, "COGO_ADMINS": true,
-	"COGO_PORTERIA_SECRETO": true,
+	"COGO_PORTERIA_SECRETO": true, "COGO_MODO": true,
 }
 
 func vedadaAlHeredar(clave string) bool {
