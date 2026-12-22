@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.26, `github.com/modelcontextprotocol/go-sdk/mcp`, JS sin build del visor (`internal/web/assets/app.js`).
 
-**Spec:** `E:/Claude/Secretaria/.claude/worktrees/elastic-wiles-8085e3/docs/superpowers/specs/2026-12-21-pieza-cogo-design.md` §7.6 (el cliente es la pieza COGO de SecretarIA). Diseño de los encargos: `docs/superpowers/specs/2026-12-20-colmena-y-encargos-design.md`.
+**Spec:** el contrato de datos para clientes MCP, descripto en `docs/deploy.md` («Datos ordenados para clientes»). Diseño de los encargos: `docs/superpowers/specs/2026-12-20-colmena-y-encargos-design.md`.
 
 **Dónde:** worktree nuevo `E:/Claude/Escriba-Suite/cogo-041`, rama `datos-ordenados`, desde `main` (3868ec2).
 
@@ -16,7 +16,7 @@
 
 - El texto que ya devuelven las herramientas no cambia ni un carácter: los agentes lo leen. Sólo se suma `StructuredContent`.
 - No cambia quién puede qué: mismas reglas de `internal/encargo`, misma portería, mismo alcance por llave.
-- Nada nombra a SecretarIA: es un contrato genérico para cualquier cliente MCP.
+- Es un contrato genérico para cualquier cliente MCP.
 - Los textos de agentes siguen pasando por el scrub como hoy; `structuredContent` lleva lo mismo que el texto (ni más ni menos datos sensibles).
 - Versión `0.4.1` en los tres lugares que `cmd/cogo/plugin_test.go` obliga a que coincidan (`cmd/cogo/serve.go` `version`, `internal/web/web.go` `Version`, `plugins/cogo/.claude-plugin/plugin.json`).
 - Commits con `git commit -F archivo` y el pie `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
