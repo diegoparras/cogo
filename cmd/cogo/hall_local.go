@@ -19,7 +19,11 @@ import (
 
 const galleta = "cogo_local"
 
-func init() { ganchoLocal = prepararLocal }
+func init() {
+	ganchoLocal = prepararLocal
+	// Acá las memorias conectadas también son locales. No va en el entorno del contenedor: una oficina no lo hereda.
+	os.Setenv("COGO_HUELLAS_LOCAL", "1")
+}
 
 func prepararLocal(ed *edificio.Edificio, enc *edificio.Encargado, rutas http.Handler) (http.Handler, func(*http.Request) (string, bool)) {
 	sembrar(ed, enc)
