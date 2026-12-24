@@ -8,6 +8,7 @@ import (
 	"github.com/diegoparras/cogo/internal/contra"
 	"github.com/diegoparras/cogo/internal/core"
 	"github.com/diegoparras/cogo/internal/ghsource"
+	"github.com/diegoparras/cogo/internal/huella"
 	"github.com/diegoparras/cogo/internal/scrub"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,7 +24,8 @@ type deps struct {
 	cache          *core.VaultCache
 	loadVault      func() (map[string]*core.Note, error)
 	contradictions func() map[string]bool
-	conEncargos    bool // la herramienta `encargo` está prendida (sólo detrás de la portería)
+	comprobador    *huella.Comprobador // comprueba por detrás las pruebas de las huellas
+	conEncargos    bool                // la herramienta `encargo` está prendida (sólo detrás de la portería)
 }
 
 // registradores es la lista de tools, uno por archivo. El orden es el de
@@ -43,6 +45,8 @@ var registradores = []registrador{
 	{"archive", registrarArchive, false},
 	{"restore", registrarRestore, false},
 	{"remove", registrarRemove, false},
+	{"huella", registrarHuella, false},
+	{"estado", registrarEstado, false},
 	// Las radiografías miran el diálogo, no el vault. Se pueden dejar afuera.
 	{"guard", registrarGuard, true},
 	{"xray", registrarXray, true},
@@ -125,5 +129,6 @@ func nuevasDeps(dir string) *deps {
 	contradictions := func() map[string]bool { return contra.Open(dir).OpenNoteSet() }
 
 	return &deps{dir: dir, scrubber: scrubber, store: store, cache: cache,
-		loadVault: loadVault, contradictions: contradictions}
+		loadVault: loadVault, contradictions: contradictions,
+		comprobador: huella.NuevoComprobador(dir, huella.Compartido(dir))}
 }

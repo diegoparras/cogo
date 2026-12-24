@@ -114,7 +114,7 @@ commands:
                        leaves a Purged event saying so (-motivo why)
   lint                 deterministic checks + (optional) LLM contradiction scan
   serve                run as an MCP server over stdio (any LLM connects); -http for HTTP,
-                       -sin-radiografias to leave guard and xray out (14 tools instead of 16)
+                       -sin-radiografias to leave guard and xray out (16 tools instead of 18)
   edificio             run the building: the front desk that logs people in and hands each
                        request to the right office (-http, -dir; needs COGO_ADMINS)
   sellar               publish the journal head so history can be proven later

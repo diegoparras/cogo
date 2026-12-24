@@ -31,13 +31,15 @@ var toolsDeLectura = map[string]bool{
 	// authorize no cambia el vault: pregunta. Deja una línea en el log, que es
 	// auditoría, no escritura.
 	"authorize": true,
+	// estado anota que se consultó, como search: no cambia ni notas ni huellas.
+	"estado": true,
 }
 
 // toolsDeEscritura existe para el test de clasificación: todo tool tiene que
 // estar en una lista o en la otra.
 var toolsDeEscritura = map[string]bool{
 	"capture": true, "verify": true, "archive": true, "restore": true, "remove": true,
-	"gap": true, "stash": true, "lease": true,
+	"gap": true, "stash": true, "lease": true, "huella": true,
 }
 
 // toolsMixtas son las herramientas con una acción por llamada (`accion`): leen con unas y escriben con otras.
@@ -411,7 +413,10 @@ func auditMiddleware(dir string) func(http.Handler) http.Handler {
 				}
 				if tool = mcpToolName(body); tool != "" {
 					record = true
-					nota, proyecto = mcpBlanco(body)
+					// Los ids de las huellas no van a la auditoría, ni como argumento de más.
+					if tool != "huella" && tool != "estado" {
+						nota, proyecto = mcpBlanco(body)
+					}
 				}
 			} else if strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet &&
 				!strings.HasPrefix(r.URL.Path, "/api/audit") { // don't audit audit-management itself

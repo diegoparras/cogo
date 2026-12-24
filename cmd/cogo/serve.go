@@ -34,7 +34,7 @@ func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	dir := vaultFlag(fs)
 	httpAddr := fs.String("http", "", "serve MCP over HTTP on this address (e.g. :8080); empty = stdio")
-	sinRadiografias := fs.Bool("sin-radiografias", false, "do not expose guard and xray (the two x-rays never touch the vault); the agent gets 14 tools")
+	sinRadiografias := fs.Bool("sin-radiografias", false, "do not expose guard and xray (the two x-rays never touch the vault); the agent gets 16 tools")
 	detras := fs.Bool("detras-de-porteria", false, "correr como una oficina detrás de la portería del edificio (el secreto llega por COGO_PORTERIA_SECRETO)")
 	confinar := fs.Bool("confinar", false, "con --detras-de-porteria: las pruebas por ruta sólo se leen dentro de la carpeta de la oficina")
 	vedar := fs.String("vedar", "", "con --detras-de-porteria: las pruebas por ruta no pueden leer dentro de esta carpeta (salvo la de la oficina)")
