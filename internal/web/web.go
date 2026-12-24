@@ -54,7 +54,7 @@ import (
 var assetsFS embed.FS
 
 // Version is shown in the "Acerca de" modal.
-const Version = "0.4.1"
+const Version = "0.5.0"
 
 type Server struct {
 	dir    string
