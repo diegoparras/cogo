@@ -177,6 +177,9 @@ func (s *Server) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agents-md", s.handleAgentsMD)
 	mux.HandleFunc("/api/agent-blocks", s.handleAgentBlocks)
 	mux.HandleFunc("/api/agent-docs", s.handleAgentDocs)
+	mux.HandleFunc("/api/huellas", s.handleHuellas)
+	mux.HandleFunc("/api/huellas/fuente", s.handleFuenteDeMemoria)
+	mux.HandleFunc("/api/huellas/probar", s.handleProbarMemoria)
 	if s.libroEncargos != nil {
 		mux.HandleFunc("/api/encargos", s.handleEncargos)
 		mux.HandleFunc("/api/encargos/", s.handleEncargos)

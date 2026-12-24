@@ -78,7 +78,7 @@ They live in the same binary, but they are **not memory**: neither reads nor wri
 They look at the *conversation*. Guard asks *is this turn pushing me?*; Xray asks *can this
 answer hold up what it asserts?*. In the viewer they sit under their own **Radiografías**
 separator with their own accent, and `cogo serve -sin-radiografias` leaves them out entirely
-(your agent then gets 14 tools instead of 16). Full write-up: [docs/radiografias.md](docs/radiografias.md).
+(your agent then gets 16 tools instead of 18). Full write-up: [docs/radiografias.md](docs/radiografias.md).
 
 The other half of COGO. When you talk to an LLM you have no way to tell whether that very
 confident answer is real reasoning or **fluent nonsense** — or to notice when a conversation is
@@ -123,6 +123,8 @@ cogo init && cogo serve -http 127.0.0.1:8080 -vault ./vault
 
 > **Colmena (0.4.0):** in an edificio, each agent gets its own key with a role (secretary or expert), shows up in the hall, and agents hand work to each other with the `encargo` tool; what a secretary asks waits for a person's OK. See [the deploy guide](docs/deploy.md#los-agentes-en-el-hall-los-roles-y-los-encargos-040).
 
+> **Footprints (0.5.0):** an app with its own memory can ask how much to trust each memory without sending its text (`huella` · `estado`). See [the deploy guide](docs/deploy.md#huellas-la-memoria-de-otra-aplicación-050).
+
 > **Structured data (0.4.1):** the `encargo`, `capture` and `search` tools also return their data in `structuredContent`, and each encargo carries a link the viewer opens (`#encargos?id=N`). See [the deploy guide](docs/deploy.md#datos-ordenados-para-clientes-041).
 
 > **Edificio (0.3.0):** `cogo edificio` runs several offices, each with its own vault and keys, behind one login; `cogo serve` stays the same, except for the 0.3.0 read-only security fix. See [the deploy guide](docs/deploy.md#17-el-edificio-de-oficinas).
@@ -160,7 +162,7 @@ machine over stdio. `cogo mcpb` builds one from any binary.
 **In Codex and Cursor:** `cogo install -agent codex --hooks` or `cogo install -agent cursor --hooks`
 write their config and hooks (see the [manual](docs/manual.md)).
 
-### The 16 tools your agent gets
+### The 18 tools your agent gets
 
 | tool | what it does |
 |---|---|
@@ -179,6 +181,7 @@ write their config and hooks (see the [manual](docs/manual.md)).
 | `lease` | take a TTL'd lease on a resource before a migration, a deploy or a bulk edit — and an `authorize` whose action names someone else's lease is **refused**, not just warned about |
 | `guard` | x-ray a model turn for manipulation pressure |
 | `xray` | x-ray an answer for veracity |
+| `huella` · `estado` | another app's memory: leave ids and dates, never the text, and ask how much to trust each |
 
 > **Shared memory across machines.** Over HTTP + token, any agent on any machine reads and
 > writes the same vault. `recall` is the cursor that turns it from an archive into a channel:

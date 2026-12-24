@@ -285,6 +285,14 @@ enlaces), `aceptar` (id), `devolver` / `cancelar` (id, motivo).
   pisa tu mandato y no autoriza nada (lo irreversible sigue por `authorize`).
 - Una llave de sólo lectura puede `listar` y `ver`, nada más.
 
+### Huellas de una memoria ajena
+
+Sólo para una aplicación que guarda sus propios recuerdos y quiere saber cuánto confiar en ellos. **No son notas** y
+no llevan texto: ids, fechas, origen y tipo. Para dejar un hallazgo sobre tu trabajo, usá `capture`.
+
+**`huella(huellas[])`** — de 1 a 100 `{accion, id, fecha, origen, tipo, prueba}`; `accion` es `nacer`, `confirmar`,
+`contradecir` o `quitar`. **`estado(ids[])`** — el color y la razón de cada una.
+
 ### Evidencia y radiografías
 
 **`stash(content | content_base64, content_type, redact)`** — guardar un

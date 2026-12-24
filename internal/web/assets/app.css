@@ -960,3 +960,13 @@ canvas.graph-canvas:active { cursor: grabbing; }
 .enc-check { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 13px; }
 .enc-estado-agente { display: inline-flex; align-items: center; }
 .enc-estado-agente .enc-punto { margin: 0 4px 0 0; }
+
+/* ---- memorias conectadas ---- */
+.mem-card { width: min(560px, 94vw); }
+.mem-fila { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-top: 8px; }
+.mem-fila strong { color: var(--text); overflow-wrap: anywhere; }
+.mem-nota { font-size: 12px; color: var(--muted); }
+.mem-botones { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mem-form .field { margin-top: 11px; }
+.mem-form input { width: 100%; }
+#memPie { margin-top: 12px; }

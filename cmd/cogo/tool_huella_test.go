@@ -207,3 +207,38 @@ func TestHuellaPorStdioEsRoot(t *testing.T) {
 		t.Fatalf("de root quedaron %d", n)
 	}
 }
+
+// Las memorias conectadas son cosa de las titulares: ni una persona que no lo es ni una llave.
+func TestMemoriasSoloTitular(t *testing.T) {
+	o := nuevaOficinaDeEncargos(t)
+	for _, c := range []struct {
+		q      quienEs
+		quiero int
+	}{
+		{quienEs{quien: "user:ana@x.com", titular: true}, 200},
+		{quienEs{quien: "user:bea@x.com"}, 403},
+		{ana, 403},
+		{quienEs{quien: "token:lector", soloLectura: true}, 403},
+	} {
+		for _, metodo := range []string{"GET", "PUT", "DELETE"} {
+			ruta, cuerpo := "/api/huellas", ""
+			if metodo != "GET" {
+				ruta, cuerpo = "/api/huellas/fuente", `{"llave":"a","direccion":"https://memoria.ejemplo.test","token":"t"}`
+				if metodo == "DELETE" {
+					cuerpo = `{"llave":"a"}`
+				}
+			}
+			req := httptest.NewRequest(metodo, ruta, strings.NewReader(cuerpo))
+			req.Header.Set(auth.HdrSecreto, secretoDetras)
+			req.Header.Set(auth.HdrQuien, c.q.quien)
+			req.Header.Set(auth.HdrTitular, boolTexto(c.q.titular))
+			req.Header.Set(auth.HdrSoloLectura, boolTexto(c.q.soloLectura))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			o.h.ServeHTTP(rec, req)
+			if rec.Code != c.quiero {
+				t.Errorf("%s %s como %s: %d %s", metodo, ruta, c.q.quien, rec.Code, rec.Body.String())
+			}
+		}
+	}
+}

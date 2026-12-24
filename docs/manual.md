@@ -12,7 +12,7 @@ Está escrito para tres personas distintas y **no hace falta leerlo entero**.
 | Si sos… | Empezá en | Y si te enganchás |
 |---|---|---|
 | **alguien que nunca usó esto** | Partes I y II — el problema y los cinco minutos | la Parte V, el visor |
-| **alguien que ya usa agentes de código** | Partes III y IV — las notas y las 16 herramientas | las radiografías ([`radiografias.md`](radiografias.md)) |
+| **alguien que ya usa agentes de código** | Partes III y IV — las notas y las 18 herramientas | las radiografías ([`radiografias.md`](radiografias.md)) |
 | **alguien que quiere saber si esto es serio** | Parte VI — el retículo, el punto fijo, las invariantes | la Parte IX, lo que no hace |
 
 Un pedido: si sos del tercer grupo, no te saltees la **Parte IX**. Es la que dice
@@ -498,7 +498,7 @@ Y le dice al agente lo que le ahorró.
 ---
 ---
 
-# PARTE IV · LAS 16 HERRAMIENTAS
+# PARTE IV · LAS 18 HERRAMIENTAS
 
 Agrupadas por el momento en que se usan.
 
@@ -702,6 +702,13 @@ el humano: agentes activos, qué tocan, permisos vigentes, y —la señal que
 anticipa la colisión— **cuántos están escribiendo sin haber tomado ningún
 permiso**. Porque el bloqueo solo actúa si alguien tomó algo: si nadie tomó nada,
 nadie va a frenar a nadie.
+
+### Huellas: la memoria de otra aplicación
+
+Con `huella` y `estado`, una aplicación que tiene su propia memoria deja un id, una fecha, un origen y un tipo por recuerdo,
+nunca el texto, y pregunta de qué color está cada uno. Verde pide que lo haya dicho la persona y que la prueba se haya
+comprobado; rojo, que lo hayan contradicho o que ya no exista. No son notas ni aparecen en el `pack`. Cómo se conecta la
+prueba y el contrato completo: [deploy.md](deploy.md#huellas-la-memoria-de-otra-aplicación-050).
 
 ## 16. Las dos radiografías
 
@@ -1423,8 +1430,8 @@ censurar. Lo que importa saber desde acá:
   Ninguna nota cambia de color por lo que digan.
 - Son dos tools más (`guard`, `xray`) y dos pestañas del visor, bajo el
   separador **Radiografías**.
-- `cogo serve -sin-radiografias` no las registra: el agente ve 14 tools en vez
-  de 16, y el resto de COGO no se entera.
+- `cogo serve -sin-radiografias` no las registra: el agente ve 16 tools en vez
+  de 18, y el resto de COGO no se entera.
 
 ---
 ---

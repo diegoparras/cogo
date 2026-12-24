@@ -731,6 +731,62 @@ en `structuredContent`, para que un cliente los muestre sin tener que leer el te
 
 **No hay pasos nuevos en EasyPanel:** la 0.4.1 se actualiza redeployando la imagen, sin variables ni volúmenes nuevos.
 
+### Huellas: la memoria de otra aplicación (0.5.0)
+
+Una aplicación con memoria propia (por ejemplo una secretaria) puede preguntarle a COGO cuánto confiar en cada recuerdo sin
+mandarle el texto: deja por cada uno una **huella** (un id, una fecha, de dónde salió y de qué tipo es) con la herramienta
+`huella`, y pregunta su color con `estado`. Las huellas no son notas: no aparecen en `pack`, `search`, `recall` ni en el visor.
+Cada llave ve y toca sólo las suyas. Una llave de sólo lectura puede `estado`, no `huella`; una llave de afuera puede dejar
+huellas, pero nunca llegan a verde.
+
+**Conectar la prueba** es opcional: es la dirección donde COGO pregunta si cada recuerdo sigue existiendo. Sin eso ninguna
+llega a verde.
+
+1. Abrí el hall y creá una llave para esa aplicación (**Llaves → Dar una llave**): un nombre propio, «Es de la casa» si es tuya, y en el alcance «Todas» o, si elegís de a una, marcá `huella` y `estado`. Pegá la llave en la otra aplicación.
+2. Entrá a la oficina, abrí el menú **⋮ → Ajustes** y, abajo, al lado de «Memorias conectadas», tocá **ver las memorias**.
+3. Tocá **Conectar una memoria** (o, si la llave ya figura en la lista, **Conectar la prueba**).
+4. Completá **Nombre de la llave** (el mismo del hall), **Dirección de la prueba** (empieza con `https://`) y **Token**. Esos dos te los da la otra aplicación.
+5. Tocá **Guardar y probar**. Si dice «Conectada: la memoria contesta.», terminaste; si no, el mensaje dice qué revisar.
+
+**Qué ve quien administra.** Por cada llave: cuántas huellas hay, cuántas de cada color, si está conectada y cuándo contestó
+por última vez. Ni el token ni la dirección vuelven a mostrarse, y nadie ve los ids desde la web. La auditoría anota la
+herramienta y quién, nunca los ids.
+
+**Dónde queda.** En la carpeta `.cogo` de la oficina: `huellas.jsonl` (una cadena de eventos: cada línea lleva la suma de la
+anterior), `huellas-uso.json` y `huellas-fuentes.json` (con los tokens). **Lo quitado deja rastro:** `quitar` hace que deje de
+contar, pero las líneas viejas con ese id siguen en la cadena.
+
+#### El contrato
+
+`huella`: `{"huellas":[{accion,id,fecha,origen,tipo,prueba?}]}`, de 1 a 100.
+- `accion`: `nacer` | `confirmar` | `contradecir` | `quitar`. `quitar` sólo necesita `id`.
+- `id`: `^[a-z][a-z_]{0,19}:[A-Za-z0-9_-]{1,80}$`. `fecha`: `AAAA-MM-DD`. `origen`: `human` | `tercero` | `agent`. `tipo`: `^[a-z][a-z_]{0,19}$`.
+- `prueba`: `secretaria://evidencia/<ref>` con `<ref>` `^[a-z][a-z_]{0,19}:[A-Za-z0-9_-]{1,80}$`.
+- Contesta `structuredContent` `{"guardadas":N,"rechazadas":[{"indice":i,"motivo":"forma"}]}`. Una mala no frena a las buenas. Repetir lo mismo cuenta como guardada y no agrega nada al archivo.
+- `confirmar` y `contradecir` sobre un id que no existía lo hacen nacer con ese juicio. `nacer` sobre uno contradicho o confirmado actualiza fecha, origen, tipo y prueba, y **saca** el juicio (es el «deshacer» del cliente). Después de `quitar`, `nacer` empieza de cero.
+- `nacer` reemplaza todos los campos. `confirmar` y `contradecir` conservan lo que había en los opcionales que no vengan (hoy, `prueba`).
+- Cuando una huella cambia (un `nacer`, `confirmar` o `contradecir` que no repite lo que había), lo comprobado antes queda viejo: la prueba se vuelve a pedir enseguida y, hasta que llegue la respuesta, un «no existe» anterior ya no pinta rojo (vuelve a `sin_chequear`). Lo comprobado bien sigue valiendo.
+
+`estado`: `{"ids":[...]}`, de 1 a 100 → `{"huellas":[{"id","conocida",…}]}` en el mismo orden. Si `conocida`: `color` (`green|yellow|red|ungraded`), `razon`, `latente`, `consultada` (la anterior a esta, RFC3339, omitida si nunca). La llamada cuenta como consulta.
+
+| Caso | estado del motor | color | razon |
+|---|---|---|---|
+| contradicha | Refuted | red | `contradicha` |
+| prueba comprobada: ya no existe | Contradicted | red | `prueba_rota` |
+| `human` (o confirmada), prueba comprobada y `de_diego`, llave de la casa | ClaimedPassed | green | `comprobada` |
+| `human`, sin prueba o sin poder comprobarla todavía | CheckDeclared | yellow | `sin_chequear` |
+| `human`, la prueba dice que no es de la persona | Asserted | yellow | `prueba_ajena` |
+| `human`, llave `afuera` | CheckDeclared | yellow | `llave_de_afuera` |
+| `tercero`, dentro de `frescura.otros` días | Asserted | yellow | `de_tercero` |
+| `tercero`, pasada | Stale | yellow | `vencida` |
+| `agent` sin confirmar | — | ungraded | `sin_confirmar` |
+
+Gana la primera fila que se cumple. **Latente:** sólo `tercero` y `agent`, ni confirmada ni contradicha, pasado el doble de la ventana y con `olvido.dias_sin_consultar` días sin consultarse (0 lo apaga); si nunca se consultó se cuenta desde que COGO la conoció, no desde su fecha.
+
+El comprobador hace `GET <direccion>/<ref>` con `Authorization: Bearer <token>` → `{"existe":bool,"de_diego":bool,"limpio":bool,"fecha":string,"tipo":string}`; un 404 **con ese JSON** no hace falta: siempre 200. Cualquier otro status, cuerpo que no valida o demora = no se pudo comprobar.
+
+No hay pasos nuevos en EasyPanel: se actualiza redeployando la imagen, sin variables ni volúmenes nuevos.
+
 ### Ver el hall en local, sin Lockatus
 
 `scripts/hall-local.sh` levanta un edificio con datos de ejemplo en el docker de WSL, para mirar el hall en el

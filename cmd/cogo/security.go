@@ -236,6 +236,8 @@ var rutasDeAdministracion = []string{
 	"/api/evidence-roots", "/api/github/map",
 	// Importar ejecuciones es fabricar `verified` desde afuera: solo el dueño.
 	"/api/journal",
+	// A quién se le preguntan las pruebas de las huellas.
+	"/api/huellas",
 }
 
 // rutasDeAdministracionEnPorteria se suman a las de arriba cuando la oficina

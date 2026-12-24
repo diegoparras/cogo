@@ -188,6 +188,10 @@
         <span id="deidadResumen">Motor · todo en sus valores por defecto</span>
         <button class="mini ghost" id="deidadAbrir" type="button">ver los controles</button>
       </div>
+      <div class="deidad-puerta">
+        <span id="memResumen">Memorias conectadas</span>
+        <button class="mini ghost" id="memAbrir" type="button">ver las memorias</button>
+      </div>
     </div>
     <div class="modal-acciones">
       <button class="ghost" id="setTest">Probar</button>
@@ -196,6 +200,39 @@
   </div>
 </div>
 
+<div class="modal-back hidden" id="memoriasModal">
+  <div class="modal-card mem-card">
+    <button class="modal-x" id="memClose" aria-label="Cerrar">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <h2 class="modal-tit">Memorias conectadas</h2>
+    <div class="modal-cuerpo">
+      <p>Cada llave que deja huellas en esta oficina: de cada recuerdo, su fecha y de dónde salió, nunca el texto. Conectá la prueba para que COGO pueda preguntar si cada recuerdo sigue existiendo.</p>
+      <div id="memLista"></div>
+      <div id="memPie"></div>
+      <div class="set-status" id="memEstado" aria-live="polite"></div>
+      <form id="memForm" class="mem-form hidden" autocomplete="off">
+        <div class="field"><label class="field-lbl" for="memLlave">Nombre de la llave</label><input id="memLlave" placeholder="como figura en el hall" required></div>
+        <div class="field"><label class="field-lbl" for="memDireccion">Dirección de la prueba</label><input id="memDireccion" type="url" placeholder="la que te da la otra aplicación" required></div>
+        <div class="field"><label class="field-lbl" for="memToken">Token</label>
+          <div class="pass-wrap">
+            <input id="memToken" type="password" autocomplete="new-password" placeholder="el que te da la otra aplicación" required>
+            <button class="pass-toggle" id="memTokenVer" type="button" aria-label="Mostrar u ocultar el token">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="mem-botones">
+          <button type="submit">Guardar y probar</button>
+          <button class="ghost" id="memCancelar" type="button">Cancelar</button>
+        </div>
+      </form>
+    </div>
+    <div class="modal-acciones">
+      <button class="ghost" id="memNueva" type="button">Conectar una memoria</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal-back hidden" id="deidadPorton">
   <div class="modal-card porton-card">

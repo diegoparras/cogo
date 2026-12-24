@@ -19,10 +19,10 @@ type Fuente struct {
 	Token     string `json:"token"`
 }
 
-// Los errores no repiten ni la dirección ni el token.
+// Los errores no repiten ni la dirección ni el token. Los dos primeros se le muestran a la persona.
 var (
-	errDireccion = errors.New("huella: la dirección tiene que ser https, sin usuario ni parámetros")
-	errToken     = errors.New("huella: el token no puede estar vacío ni tener espacios")
+	ErrDireccion = errors.New("la dirección tiene que empezar con https y no llevar usuario ni nada después de un signo de pregunta")
+	ErrToken     = errors.New("el token no puede estar vacío ni tener espacios")
 	errFuentes   = errors.New("huella: el archivo de memorias conectadas no se entiende")
 )
 
@@ -35,7 +35,7 @@ func validarDireccion(d string) error {
 	u, err := url.Parse(d)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(d, "#") ||
 		u.Scheme != "https" && !(u.Scheme == "http" && local()) {
-		return errDireccion
+		return ErrDireccion
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func PonerFuente(dir, llave string, f Fuente) error {
 		return err
 	}
 	if f.Token == "" || strings.ContainsFunc(f.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return errToken
+		return ErrToken
 	}
 	return cambiarFuentes(dir, func(m map[string]Fuente) { m[llave] = f })
 }

@@ -77,8 +77,8 @@ Eso es COGO: **una memoria con semáforo de confianza, para vos y para tus herra
 Viven en el mismo binario, pero **no son memoria**: ninguna lee ni escribe el vault. Miran la
 *conversación*. Guard pregunta *¿este turno me está empujando?*; Xray pregunta *¿lo que afirma
 lo puede sostener?*. En el visor están bajo su propio separador **Radiografías**, con acento
-propio, y `cogo serve -sin-radiografias` las deja afuera del todo (tu agente ve 14 tools en vez
-de 16). El detalle está en [docs/radiografias.md](docs/radiografias.md).
+propio, y `cogo serve -sin-radiografias` las deja afuera del todo (tu agente ve 16 tools en vez
+de 18). El detalle está en [docs/radiografias.md](docs/radiografias.md).
 
 La otra mitad de COGO. Cuando chateás con un LLM no tenés forma de saber si esa respuesta tan
 segura es lógica de verdad o **humo**, ni de darte cuenta cuando la conversación te va llevando
@@ -123,6 +123,8 @@ cogo init && cogo serve -http 127.0.0.1:8080 -vault ./vault
 
 > **Colmena (0.4.0):** en el edificio, cada agente tiene su llave con un rol (secretaria o experto), aparece en el hall y se piden trabajo entre ellos con la herramienta `encargo`; lo que pide una secretaria espera el OK de una persona. Mirá la [guía de deploy](docs/deploy.md#los-agentes-en-el-hall-los-roles-y-los-encargos-040).
 
+> **Huellas (0.5.0):** una aplicación con memoria propia puede preguntar cuánto confiar en cada recuerdo sin mandar el texto (`huella` · `estado`). Mirá la [guía de deploy](docs/deploy.md#huellas-la-memoria-de-otra-aplicación-050).
+
 > **Datos ordenados (0.4.1):** las herramientas `encargo`, `capture` y `search` devuelven además sus datos en `structuredContent`, y cada encargo trae un enlace que el visor abre (`#encargos?id=N`). Mirá la [guía de deploy](docs/deploy.md#datos-ordenados-para-clientes-041).
 
 > **Edificio (0.3.0):** `cogo edificio` corre varias oficinas, cada una con su vault y sus llaves, detrás de un mismo login; `cogo serve` sigue igual, salvo el arreglo de seguridad del sólo lectura de la 0.3.0. Mirá la [guía de deploy](docs/deploy.md#17-el-edificio-de-oficinas).
@@ -142,7 +144,7 @@ cliente MCP — Claude Code, Codex, Copilot, OpenCode, Antigravity:
 
 Lo que Claude aprende hoy, mañana lo lee Cursor: **el mismo vault.**
 
-### Las 16 herramientas que gana tu agente
+### Las 18 herramientas que gana tu agente
 
 | herramienta | qué hace |
 |---|---|
@@ -161,6 +163,7 @@ Lo que Claude aprende hoy, mañana lo lee Cursor: **el mismo vault.**
 | `lease` | tomar un permiso con TTL antes de una migración, un deploy o una edición masiva — y un `authorize` cuya acción nombre el permiso de otro se **rechaza**, no se avisa |
 | `guard` | radiografiar un turno del modelo por presión de manipulación |
 | `xray` | radiografiar una respuesta por veracidad |
+| `huella` · `estado` | la memoria de otra aplicación: deja ids y fechas, nunca el texto, y pregunta cuánto confiar en cada uno |
 
 > **Memoria compartida entre máquinas.** Por HTTP + token, cualquier agente en cualquier
 > máquina lee y escribe el mismo vault. `recall` es el cursor que lo convierte de archivo en

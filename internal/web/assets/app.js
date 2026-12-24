@@ -3569,6 +3569,7 @@ async function openSettings() {
       ? "Motor · todo en sus valores por defecto"
       : `Motor · ${d.editados} de ${d.total} parámetros cambiados`;
   }).catch(() => {});
+  memCargar();
   mostrarModal($("#settingsModal"));
 }
 
@@ -3607,8 +3608,117 @@ async function loadModels() {
   hint.textContent = r.count + " modelos disponibles" + (rec.length ? " · recomendados: " + rec.slice(0, 3).map(m => m.id).join(", ") : " · sin recomendaciones automáticas");
 }
 
+// ---------- memorias conectadas ----------
+// Una fila por llave que dejó huellas o tiene conectada la prueba. Todo se pinta como texto.
+const MEM_VISTA = { limit: filasGuardadas("memorias"), offset: 0, filas: [] };
+
+function memCuantas(n, una, muchas) { return n + " " + (n === 1 ? una : muchas); }
+
+async function memCargar() {
+  const r = await encFetch("api/huellas");
+  MEM_VISTA.filas = r.ok ? r.datos.memorias : [];
+  memPintar();
+  if (!r.ok) memAviso(r.error, "bad");
+  const n = MEM_VISTA.filas.filter(m => m.conectada).length;
+  $("#memResumen").textContent = "Memorias conectadas · " + (n ? n : "ninguna");
+}
+
+function memAviso(texto, clase) {
+  const a = $("#memEstado");
+  a.textContent = texto;
+  a.className = "set-status " + (clase || "");
+}
+
+function memPintar() {
+  const lista = $("#memLista"), pie = $("#memPie");
+  lista.textContent = ""; pie.textContent = "";
+  const total = MEM_VISTA.filas.length;
+  if (!total) {
+    lista.appendChild(el("p", "mem-nada", "Todavía no hay ninguna. Sirve para que otra aplicación con memoria propia, como SecretarIA, le pregunte a COGO cuánto confiar en cada recuerdo, sin mandarle el texto."));
+    return;
+  }
+  if (MEM_VISTA.offset >= total) MEM_VISTA.offset = 0;
+  const filas = MEM_VISTA.limit === "all" ? MEM_VISTA.filas : MEM_VISTA.filas.slice(MEM_VISTA.offset, MEM_VISTA.offset + MEM_VISTA.limit);
+  filas.forEach(m => {
+    const fila = el("div", "mem-fila");
+    fila.appendChild(el("strong", null, m.nombre));
+    fila.appendChild(el("div", null, memCuantas(m.total, "huella", "huellas") + " · " + memCuantas(m.verde, "verde", "verdes") + " · " +
+      memCuantas(m.amarillo, "amarilla", "amarillas") + " · " + memCuantas(m.rojo, "roja", "rojas") + " · " + m.sin_color + " sin color"));
+    fila.appendChild(el("div", "mem-nota", !m.conectada ? "Sin conectar la prueba: ninguna puede llegar a verde."
+      : m.ultima ? "Conectada · contestó por última vez el " + new Date(m.ultima).toLocaleString("es-AR")
+      : "Conectada · todavía no contestó."));
+    const botones = el("div", "mem-botones");
+    const boton = (texto, accion) => { const b = el("button", "mini ghost", texto); b.type = "button"; b.addEventListener("click", accion); botones.appendChild(b); };
+    boton(m.conectada ? "Cambiar la conexión" : "Conectar la prueba", () => memAbrirForm(m.llave));
+    if (m.conectada) {
+      boton("Probar", () => memProbar(m.llave));
+      boton("Desconectar", () => memDesconectar(m));
+    }
+    fila.appendChild(botones);
+    lista.appendChild(fila);
+  });
+  pie.appendChild(paginador(MEM_VISTA, total, memPintar, "memorias"));
+}
+
+// memAbrirForm muestra el formulario; con una llave ya elegida, su nombre no se toca.
+function memAbrirForm(llave) {
+  $("#memForm").classList.remove("hidden");
+  const nombre = $("#memLlave");
+  nombre.value = llave.replace(/^token:/, "");
+  nombre.readOnly = !!llave;
+  $("#memDireccion").value = "";
+  $("#memToken").value = "";
+  $("#memToken").type = "password";
+  memAviso("");
+  (llave ? $("#memDireccion") : nombre).focus();
+}
+
+async function memGuardar() {
+  const llave = $("#memLlave").value;
+  const r = await encFetch("api/huellas/fuente", { llave, direccion: $("#memDireccion").value, token: $("#memToken").value }, "PUT");
+  if (!r.ok) { memAviso(r.error, "bad"); return; }
+  $("#memForm").classList.add("hidden");
+  $("#memToken").value = "";
+  await memProbar(llave);
+}
+
+async function memProbar(llave) {
+  memAviso("probando…");
+  const r = await encFetch("api/huellas/probar", { llave });
+  await memCargar();
+  memAviso(r.ok ? "Conectada: la memoria contesta." : r.error, r.ok ? "ok" : "bad");
+}
+
+async function memDesconectar(m) {
+  const si = await confirmDialog({ title: "Desconectar la prueba", message: "COGO deja de preguntarle a la memoria de «" + m.nombre + "».",
+    note: "Las huellas quedan. Para volver a conectarla vas a necesitar la dirección y el token.", confirmText: "Desconectar", danger: true });
+  if (!si) return;
+  const r = await encFetch("api/huellas/fuente", { llave: m.llave }, "DELETE");
+  await memCargar();
+  if (!r.ok) memAviso(r.error, "bad");
+}
+
+function initMemorias() {
+  const m = $("#memoriasModal");
+  $("#memAbrir").addEventListener("click", () => {
+    $("#memForm").classList.add("hidden");
+    memAviso("");
+    mostrarModal(m);
+    memCargar();
+  });
+  $("#memClose").addEventListener("click", () => ocultarModal(m));
+  m.addEventListener("click", e => { if (e.target === m) ocultarModal(m); });
+  $("#memNueva").addEventListener("click", () => memAbrirForm(""));
+  $("#memCancelar").addEventListener("click", () => $("#memForm").classList.add("hidden"));
+  $("#memForm").addEventListener("submit", e => { e.preventDefault(); memGuardar(); });
+  const token = $("#memToken");
+  $("#memTokenVer").addEventListener("click", () => { token.type = token.type === "password" ? "text" : "password"; });
+}
+// ---------- fin de memorias conectadas ----------
+
 function initSettings() {
   montarDeidad();
+  initMemorias();
   const m = $("#settingsModal");
   $("#settingsClose").addEventListener("click", () => m.classList.add("hidden"));
   m.addEventListener("click", e => { if (e.target.id === "settingsModal") ocultarModal(m); });
@@ -3741,12 +3851,12 @@ function encAgentePorActor(actor) {
 
 // encFetch: pedido a la API de encargos de la oficina. Siempre devuelve {ok, status, datos, error}; el texto del error
 // ya viene en castellano del servidor.
-async function encFetch(ruta, cuerpo) {
+async function encFetch(ruta, cuerpo, metodo) {
   const opt = { credentials: "same-origin", headers: { Accept: "application/json" } };
   const tok = localStorage.getItem("cogo.token");
   if (tok) opt.headers.Authorization = "Bearer " + tok;
   if (cuerpo !== undefined) {
-    opt.method = "POST";
+    opt.method = metodo || "POST";
     opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(cuerpo);
   }
