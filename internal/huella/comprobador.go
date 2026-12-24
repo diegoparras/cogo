@@ -132,39 +132,69 @@ func (c *Comprobador) atender(p pedido) {
 	if !ok {
 		return
 	}
-	if r, ok := c.comprobar(f, p.ref); ok {
-		if err := c.libro.AnotarPrueba(p.quien, p.ref, r); err != nil {
+	preguntada := c.libro.ahora()
+	if r, err := c.comprobar(f, p.ref); err == nil {
+		if err := c.libro.anotarPrueba(p.quien, p.ref, r, preguntada); err != nil {
 			log.Printf("huella: no se pudo anotar una prueba: %v", err)
 		}
 	}
 }
 
-// comprobar pregunta por una referencia. false: no se pudo saber, y entonces no se anota nada. No devuelve el error
-// porque nombra la dirección.
-func (c *Comprobador) comprobar(f Fuente, ref string) (Prueba, bool) {
+// Por qué no se pudo saber. Se le muestran a la persona, así que no nombran ni la dirección ni el token.
+var (
+	ErrSinFuente      = errors.New("esa llave no tiene una memoria conectada")
+	ErrNoLlega        = errors.New("no se pudo llegar a la memoria: revisá la dirección")
+	ErrTokenRechazado = errors.New("la memoria no aceptó el token")
+	ErrRespuesta      = errors.New("la memoria contestó algo que no se entiende: revisá la dirección")
+)
+
+// Probar pregunta ahora por una referencia inventada, sólo para saber si la memoria de esa llave contesta.
+func (c *Comprobador) Probar(quien string) error {
+	fuentes, err := Fuentes(c.dir)
+	if err != nil {
+		return err
+	}
+	f, ok := fuentes[quien]
+	if !ok {
+		return ErrSinFuente
+	}
+	if _, err := c.comprobar(f, "prueba:conexion"); err != nil {
+		return err
+	}
+	c.libro.mu.Lock()
+	defer c.libro.mu.Unlock()
+	return c.libro.contestoLocked(quien)
+}
+
+// comprobar pregunta por una referencia. Con error no se anota nada. Los errores de la red se cambian por los de
+// arriba porque nombran la dirección.
+func (c *Comprobador) comprobar(f Fuente, ref string) (Prueba, error) {
 	if validarDireccion(f.Direccion) != nil {
-		return Prueba{}, false
+		return Prueba{}, ErrNoLlega
 	}
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(f.Direccion, "/")+"/"+ref, nil)
 	if err != nil {
-		return Prueba{}, false
+		return Prueba{}, ErrNoLlega
 	}
 	req.Header.Set("Authorization", "Bearer "+f.Token)
 	resp, err := c.cliente.Do(req)
 	if err != nil {
-		return Prueba{}, false
+		return Prueba{}, ErrNoLlega
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return Prueba{}, ErrTokenRechazado
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, topeCuerpo+1))
 	if err != nil || resp.StatusCode != http.StatusOK || len(b) > topeCuerpo {
-		return Prueba{}, false
+		return Prueba{}, ErrRespuesta
 	}
 	var r struct {
 		Existe  *bool `json:"existe"`
 		DeDiego *bool `json:"de_diego"`
 	}
 	if json.Unmarshal(b, &r) != nil || r.Existe == nil || r.DeDiego == nil {
-		return Prueba{}, false
+		return Prueba{}, ErrRespuesta
 	}
-	return Prueba{Existe: *r.Existe, DeLaPersona: *r.DeDiego}, true
+	return Prueba{Existe: *r.Existe, DeLaPersona: *r.DeDiego}, nil
 }

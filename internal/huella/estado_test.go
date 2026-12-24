@@ -180,3 +180,103 @@ func TestLatente(t *testing.T) {
 		t.Errorf("consultada ayer: latente %v, consultada %q", *e.Latente, e.Consultada)
 	}
 }
+
+func TestLoConfirmadoNoSeOlvida(t *testing.T) {
+	for _, origen := range []string{"tercero", "agent"} {
+		l, r, _ := libroDePrueba(t)
+		anotar(t, l, "a", Huella{Accion: "confirmar", ID: "nota:1", Fecha: "2020-01-01", Origen: origen, Tipo: "nota"})
+		r.pasar(400 * dia)
+		if *uno(t, l, "a", "nota:1", opciones).Latente {
+			t.Errorf("%s confirmada: latente", origen)
+		}
+	}
+}
+
+func TestJuzgarSinPruebaConservaLaQueHabia(t *testing.T) {
+	const prueba = "secretaria://evidencia/correo:1"
+	l, r, dir := libroDePrueba(t)
+	h := nacer("nota:1")
+	h.Prueba = prueba
+	anotar(t, l, "a", h)
+	for _, accion := range []string{"confirmar", "contradecir"} {
+		j := nacer("nota:1")
+		j.Accion = accion
+		anotar(t, l, "a", j)
+		for _, libro := range []*Libro{l, Abrir(dir, r.ahora)} {
+			if got := libro.Pendientes("a", []string{"nota:1"}, dia); len(got) != 1 {
+				t.Errorf("%s: se perdió la prueba", accion)
+			}
+		}
+	}
+	anotar(t, l, "a", nacer("nota:1"))
+	if got := l.Pendientes("a", []string{"nota:1"}, dia); len(got) != 0 {
+		t.Errorf("nacer reemplaza todo: %v", got)
+	}
+}
+
+func TestUnCambioDejaViejaLaComprobacion(t *testing.T) {
+	const prueba = "secretaria://evidencia/correo:1"
+	h := nacer("nota:1")
+	h.Prueba = prueba
+	confirmada, cambiada := h, h
+	confirmada.Accion = "confirmar"
+	cambiada.Fecha = "2026-05-31"
+	contradicha := h
+	contradicha.Accion = "contradecir"
+	for nombre, cambio := range map[string]Huella{"nacer": cambiada, "confirmar": confirmada, "contradecir": contradicha} {
+		l, r, dir := libroDePrueba(t)
+		anotar(t, l, "a", h)
+		r.pasar(time.Minute)
+		if err := l.AnotarPrueba("a", "correo:1", Prueba{}); err != nil {
+			t.Fatal(err)
+		}
+		r.pasar(time.Minute)
+		anotar(t, l, "a", h) // repetir no es un cambio
+		if e := uno(t, l, "a", "nota:1", opciones); e.Razon != "prueba_rota" {
+			t.Fatalf("%s: antes del cambio %s", nombre, e.Razon)
+		}
+		r.pasar(time.Minute)
+		anotar(t, l, "a", cambio)
+		quiero := "sin_chequear"
+		if nombre == "contradecir" {
+			quiero = "contradicha"
+		}
+		for _, libro := range []*Libro{l, Abrir(dir, r.ahora)} {
+			if got := libro.Pendientes("a", []string{"nota:1"}, dia); len(got) != 1 {
+				t.Errorf("%s: no la vuelve a pedir", nombre)
+			}
+			if e := uno(t, libro, "a", "nota:1", opciones); e.Razon != quiero {
+				t.Errorf("%s: después del cambio %s", nombre, e.Razon)
+			}
+		}
+		r.pasar(time.Minute)
+		if err := l.AnotarPrueba("a", "correo:1", Prueba{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := l.Pendientes("a", []string{"nota:1"}, dia); len(got) != 0 {
+			t.Errorf("%s: con la respuesta nueva %v", nombre, got)
+		}
+		if nombre != "contradecir" {
+			if e := uno(t, l, "a", "nota:1", opciones); e.Razon != "prueba_rota" {
+				t.Errorf("%s: la respuesta nueva vale: %s", nombre, e.Razon)
+			}
+		}
+	}
+}
+
+// Lo que se comprobó bien sigue valiendo mientras llega la respuesta nueva.
+func TestUnCambioNoApagaElVerde(t *testing.T) {
+	l, r, _ := libroDePrueba(t)
+	h := nacer("nota:1")
+	h.Prueba = "secretaria://evidencia/correo:1"
+	anotar(t, l, "a", h)
+	if err := l.AnotarPrueba("a", "correo:1", Prueba{Existe: true, DeLaPersona: true}); err != nil {
+		t.Fatal(err)
+	}
+	r.pasar(time.Minute)
+	h.Accion = "confirmar"
+	anotar(t, l, "a", h)
+	if e := uno(t, l, "a", "nota:1", opciones); e.Razon != "comprobada" {
+		t.Fatalf("quedó %s", e.Razon)
+	}
+}

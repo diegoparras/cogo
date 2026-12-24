@@ -148,7 +148,7 @@ func TestNoConectaAPrivadas(t *testing.T) {
 	// Con el certificado del servidor de prueba, lo único que frena es la IP.
 	c.cliente.Transport.(*http.Transport).TLSClientConfig = s.Client().Transport.(*http.Transport).TLSClientConfig
 	f := Fuente{Direccion: s.URL, Token: "tk"}
-	if _, ok := c.comprobar(f, "correo:1"); ok || llegaron.Load() != 0 {
+	if _, err := c.comprobar(f, "correo:1"); err == nil || llegaron.Load() != 0 {
 		t.Fatal("se conectó a loopback")
 	}
 	t.Setenv("COGO_HUELLAS_LOCAL", "1")
@@ -230,5 +230,80 @@ func TestSinFuenteNoPide(t *testing.T) {
 	terminar(t, c)
 	if got := l.uso.Pruebas["b"]; len(got) != 0 {
 		t.Fatalf("anotó %v", got)
+	}
+}
+
+// La respuesta vale desde que se preguntó: si la huella cambió mientras tanto, nace vieja.
+func TestCambioMientrasPregunta(t *testing.T) {
+	var libro atomic.Pointer[Libro]
+	var r *reloj
+	c, l := cliente(t, func(w http.ResponseWriter, _ *http.Request) {
+		r.pasar(time.Second)
+		h := nacer("nota:1")
+		h.Accion, h.Prueba = "confirmar", "secretaria://evidencia/correo:1"
+		if _, _, err := libro.Load().Anotar("a", []Huella{h}); err != nil {
+			t.Error(err)
+		}
+		fmt.Fprint(w, `{"existe":false,"de_diego":false}`)
+	})
+	r = nuevoReloj()
+	l.ahora = r.ahora
+	libro.Store(l)
+	c.Pedir("a", []string{"correo:1"})
+	terminar(t, c)
+	if e := uno(t, l, "a", "nota:1", opciones); e.Razon != "sin_chequear" {
+		t.Fatalf("quedó %s", e.Razon)
+	}
+}
+
+func TestProbar(t *testing.T) {
+	casos := []struct {
+		nombre string
+		status int
+		cuerpo string
+		quiero error
+	}{
+		{"anda", 200, siEsDeLaPersona, nil},
+		{"anda aunque no exista", 200, `{"existe":false,"de_diego":false}`, nil},
+		{"token", 401, ``, ErrTokenRechazado},
+		{"token sin permiso", 403, ``, ErrTokenRechazado},
+		{"otra cosa", 200, `<html>`, ErrRespuesta},
+		{"caída", 503, ``, ErrRespuesta},
+	}
+	for _, caso := range casos {
+		c, l := cliente(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(caso.status)
+			fmt.Fprint(w, caso.cuerpo)
+		})
+		if err := c.Probar("a"); err != caso.quiero {
+			t.Errorf("%s: %v", caso.nombre, err)
+		}
+		if contesto := !l.UltimaRespuesta("a").IsZero(); contesto != (caso.quiero == nil) {
+			t.Errorf("%s: contestó %v", caso.nombre, contesto)
+		}
+		if got := l.Pendientes("a", []string{"nota:1"}, dia); len(got) != 1 {
+			t.Errorf("%s: probar no comprueba nada", caso.nombre)
+		}
+		if err := c.Probar("otra"); err != ErrSinFuente {
+			t.Errorf("sin conectar: %v", err)
+		}
+	}
+	c, _ := cliente(t, contesta(siEsDeLaPersona))
+	t.Setenv("COGO_HUELLAS_LOCAL", "") // ya guardada como http local, ahora no se puede llegar
+	if err := c.Probar("a"); err != ErrNoLlega {
+		t.Errorf("sin llegar: %v", err)
+	}
+}
+
+func TestUltimaRespuesta(t *testing.T) {
+	l, r, dir := libroDePrueba(t)
+	if !l.UltimaRespuesta("a").IsZero() {
+		t.Fatal("nunca contestó")
+	}
+	if err := l.AnotarPrueba("a", "correo:1", Prueba{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Abrir(dir, r.ahora).UltimaRespuesta("a"); !got.Equal(r.ahora()) {
+		t.Fatalf("quedó %v", got)
 	}
 }

@@ -95,6 +95,7 @@ type evento struct {
 type marca struct {
 	fecha, origen, tipo, prueba, juicio string
 	conocida                            time.Time // cuándo nació para COGO
+	cambiada                            time.Time // lo comprobado antes de esto está viejo
 }
 
 type comprobada struct {
@@ -106,6 +107,7 @@ type comprobada struct {
 type uso struct {
 	Consultas map[string]map[string]time.Time  `json:"consultas"`
 	Pruebas   map[string]map[string]comprobada `json:"pruebas"`
+	Contesto  map[string]time.Time             `json:"contesto"` // la última vez que contestó cada memoria
 }
 
 // Libro son las huellas de una oficina.
@@ -165,6 +167,9 @@ func Abrir(dir string, ahora func() time.Time) *Libro {
 	if l.uso.Pruebas == nil {
 		l.uso.Pruebas = map[string]map[string]comprobada{}
 	}
+	if l.uso.Contesto == nil {
+		l.uso.Contesto = map[string]time.Time{}
+	}
 	return l
 }
 
@@ -216,7 +221,10 @@ func siguiente(antes marca, habia bool, h Huella, cuando time.Time) (marca, bool
 	}
 	m := marca{fecha: h.Fecha, origen: h.Origen, tipo: h.Tipo, prueba: h.Prueba, conocida: cuando}
 	if habia {
-		m.conocida = antes.conocida
+		m.conocida, m.cambiada = antes.conocida, antes.cambiada
+		if h.Accion != "nacer" && h.Prueba == "" { // juzgar sin mandar la prueba no la borra
+			m.prueba = antes.prueba
+		}
 	}
 	switch h.Accion {
 	case "confirmar":
@@ -237,6 +245,7 @@ func (l *Libro) plegar(ev evento) {
 	if l.marcas[ev.Quien] == nil {
 		l.marcas[ev.Quien] = map[string]marca{}
 	}
+	m.cambiada = ev.Cuando
 	l.marcas[ev.Quien][ev.ID] = m
 }
 
@@ -317,7 +326,7 @@ func (l *Libro) agregar(b []byte) error {
 	return nil
 }
 
-// Pendientes son las referencias de esos ids que no se comprobaron en `cada`.
+// Pendientes son las referencias de esos ids que no se comprobaron en `cada` o desde que la huella cambió.
 func (l *Libro) Pendientes(quien string, ids []string, cada time.Duration) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -329,12 +338,13 @@ func (l *Libro) Pendientes(quien string, ids []string, cada time.Duration) []str
 	var out []string
 	visto := map[string]bool{}
 	for _, id := range ids {
-		ref := strings.TrimPrefix(l.marcas[quien][id].prueba, prefijoPrueba)
+		m := l.marcas[quien][id]
+		ref := strings.TrimPrefix(m.prueba, prefijoPrueba)
 		if ref == "" || visto[ref] {
 			continue
 		}
-		visto[ref] = true
-		if c, ok := l.uso.Pruebas[quien][ref]; !ok || ahora.Sub(c.Cuando) >= cada {
+		if c, ok := l.uso.Pruebas[quien][ref]; !ok || ahora.Sub(c.Cuando) >= cada || c.Cuando.Before(m.cambiada) {
+			visto[ref] = true
 			out = append(out, ref)
 		}
 	}
@@ -343,6 +353,11 @@ func (l *Libro) Pendientes(quien string, ids []string, cada time.Duration) []str
 
 // AnotarPrueba guarda lo que contestó el cliente sobre una referencia. Lo que no se pudo comprobar no se anota.
 func (l *Libro) AnotarPrueba(quien, ref string, r Prueba) error {
+	return l.anotarPrueba(quien, ref, r, l.ahora())
+}
+
+// anotarPrueba toma cuándo se preguntó: un cambio posterior a la pregunta deja vieja la respuesta.
+func (l *Libro) anotarPrueba(quien, ref string, r Prueba, preguntada time.Time) error {
 	if !reRef.MatchString(ref) {
 		return errForma
 	}
@@ -351,9 +366,21 @@ func (l *Libro) AnotarPrueba(quien, ref string, r Prueba) error {
 	if l.uso.Pruebas[quien] == nil {
 		l.uso.Pruebas[quien] = map[string]comprobada{}
 	}
-	l.uso.Pruebas[quien][ref] = comprobada{r, l.ahora().UTC()}
+	l.uso.Pruebas[quien][ref] = comprobada{r, preguntada.UTC()}
+	return l.contestoLocked(quien)
+}
+
+func (l *Libro) contestoLocked(quien string) error {
+	l.uso.Contesto[quien] = l.ahora().UTC()
 	l.usoPend = true
 	return l.guardarUso()
+}
+
+// UltimaRespuesta es la última vez que la memoria de esa llave contestó bien. Cero si nunca.
+func (l *Libro) UltimaRespuesta(quien string) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.uso.Contesto[quien]
 }
 
 // guardarUso escribe las consultas y las pruebas como mucho una vez por minuto: perder ese rato sólo cuesta volver a

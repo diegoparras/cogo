@@ -35,6 +35,10 @@ func antiguedad(m marca, ahora time.Time) int {
 // juzgar devuelve el color y la razón. Gana el primer caso que se cumple.
 func juzgar(m marca, p comprobada, hay bool, o Opciones, ahora time.Time) (color, razon string) {
 	persona := m.origen == "human" || m.juicio == "confirmada"
+	// Un "no existe" de antes del último cambio ya no pinta: se espera la respuesta nueva.
+	if hay && !p.Existe && p.Cuando.Before(m.cambiada) {
+		hay = false
+	}
 	var e confidence.Estado
 	switch {
 	case m.juicio == "contradicha":
@@ -59,10 +63,10 @@ func juzgar(m marca, p comprobada, hay bool, o Opciones, ahora time.Time) (color
 	return e.Color(), razon
 }
 
-// latente: lo que no dijo la persona, viejo y que nadie pregunta. Se cuenta desde la última consulta o, si nunca la
+// latente: lo que no dijo ni juzgó la persona, viejo y que nadie pregunta. Se cuenta desde la última consulta o, si nunca la
 // hubo, desde que COGO la conoció.
 func latente(m marca, consultada time.Time, o Opciones, ahora time.Time) bool {
-	if m.origen == "human" || m.juicio == "contradicha" || o.DiasSinConsultar <= 0 {
+	if m.origen == "human" || m.juicio != "" || o.DiasSinConsultar <= 0 {
 		return false
 	}
 	if consultada.IsZero() {
